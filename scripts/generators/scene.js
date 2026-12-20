@@ -1,31 +1,4 @@
-import { generationFolder, parseDocument, SHARED_SLOTS } from "./common.js";
-
-export const sceneDefinition = {
-  lines: [
-    "Design a tabletop role-playing game map using these selected details.",
-    "Terrain: {sceneRegion}.", "Location type: {sceneLocation}.", "Time of day: {sceneTime}.",
-    "Weather: {sceneWeather}.", "Atmosphere: {sceneMood}.", ...SHARED_SLOTS
-  ],
-  options: [{
-    id: "sceneScale", label: "Scene scale", default: "location",
-    choices: ["world", "region", "city", "location"]
-  }, {
-    id: "locationKind", label: "Location category", choices: ["Building", "Ship", "Outdoor"],
-    when: { sceneScale: "location" }
-  }],
-  listOverrides: { sceneLocation: { when: { sceneScale: "location" } } },
-  outputDefaults: {
-    textPrompt: "Describe a {sceneScale}-scale TTRPG map: {sceneScaleDetail}. The selected scale determines the main subject; treat other list selections as surrounding context. This must be a usable map, not a landscape picture or character portrait. Return a concise map prompt beginning with SCENE: and name it.",
-    imagePrompt: "Create a {sceneScale}-scale TTRPG map: {sceneScaleDetail}. Use a straight-down, overhead map view, not a perspective illustration, landscape picture, or character portrait. No text, labels, characters, or tokens. The selected scale determines the main subject.\n{selectedPrompt}\nMap details: {description}",
-    rules: { padding: 0, grid: "square" },
-    sceneScales: {
-      world: "a top-down cartographic world map showing continents and oceans",
-      region: "a top-down regional map showing geography and terrain",
-      city: "a top-down city map showing streets, buildings, and districts",
-      location: "a top-down playable tactical battlemap of a specific location with navigable spaces"
-    }
-  }
-};
+import { generationFolder, parseDocument } from "./common.js";
 
 export const sceneGenerator = {
   prepare(generator, options, _selections, { disableLists = false } = {}) {

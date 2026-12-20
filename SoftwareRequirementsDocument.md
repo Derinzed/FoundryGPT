@@ -3,7 +3,7 @@ FoundryGPT should be a module bringing AI support and aid to the FoundryVTT syst
 
 # Part 1 - Functional Requirements
 ## 1: Setup
-After installing the module, the user should go to the settings and select the AI model they wish to use, and provide a valid API key. the module should own valid models as a drop down, but the API key should be saved client side as a setting.
+After installing the module, the user should choose or enter a provider-supported AI model and provide a valid API key. Model suggestions and editable model IDs shall be available; API keys shall be saved client-side and never imported from journals.
 
 ## 2: Lists and Generation Selections
 The module should allow for different kinds of generations (outlined below), guided by lists of options that can each be toggled on and off. Each generation type shall have a standard prompt with slots for its relevant lists. The module shall use conventional randomness to fill each slot from enabled options, omit slots with no enabled options, and include enabled custom lists as additional details. User override text is optional.
@@ -24,9 +24,9 @@ An advanced client setting, disabled by default, shall allow users to review and
 
 List options shall use a compact, responsive layout. Generator windows shall show a non-blocking status indicator while generation is active, including concurrent requests, and clear it on completion or failure.
 
-FoundryGPT shall supply fully defined list journals in one list compendium, with clearly named journals and populated text pages for scene, location, NPC, item, quest, character levels, factions, threats, and technology. Each list shall represent one reusable attribute; generators shall reuse attributes rather than duplicate equivalent lists or present the same attribute as both an option and a list. Users can import journals into their world to edit them. A separate explicit settings action shall import selected world journals or the bundled compendium into a client-side cache; generators shall use that cache, not read journals directly. Imports shall preserve unrelated cached lists and confirm before replacing matching definitions. A full bundled import shall preserve superseded list keys but exclude them from automatic additions while allowing explicit bindings. Journal changes shall not affect generation until reimported, and cache edits shall not overwrite journals.
+FoundryGPT shall supply fully defined list and generator-profile journals in one compendium, with clearly named journals and populated text pages. Each list shall represent one reusable attribute. Users can import journals into their world to edit them. Journal flags shall identify list or generator kind and schema version; legacy list journals remain importable. Settings shall preview individual definitions and conflicts, permit selection, preserve existing list selections and unrelated definitions, record provenance, and keep restorable import backups. Superseded list keys may be explicitly excluded from automatic additions while remaining available to explicit bindings. Generation shall use cached definitions; journal changes shall not affect caches until reimported. An empty generator cache shall initialize from bundled profiles for compatibility. Cache edits shall not overwrite journals.
 
-Settings shall provide an advanced generator creator/editor. A definition shall contain a base prompt, editable text and image instructions, user options, list bindings with optional conditions based on options, and a create-only output rule for a scene, actor, item, or journal. Scene scale descriptions, scene padding and grid, journal page name, and actor/item subtypes shall be configurable. Users shall be able to edit and launch built-in and custom definitions; existing cached definitions shall receive compatible defaults for newly added fields. An explicit action shall adopt revised built-in definitions with a restorable backup, preserving custom definitions. No arbitrary document update or code execution rule shall be supported. Generator-specific defaults and output behavior shall be isolated from shared orchestration.
+Settings shall provide Connection, Lists & Themes, Generators, System & Context, and Advanced sections, scope labels, a guided list editor, and advanced JSON. Generator drafts shall survive navigation. A generator definition shall contain a base prompt, editable text and image instructions, options, list bindings, and a create-only output rule for a scene, actor, item, or journal. Scene scale descriptions, image size, scene padding and grid, journal page name, and actor/item subtypes shall be configurable. Lists may explicitly identify compatible generators, with legacy prefix fallback for older lists. Existing cached definitions shall receive compatible defaults for newly added fields. No arbitrary document update or code execution rule shall be supported; system adapters and document creation remain trusted code.
 
 Lists must be able to be enabed/disabled in the settings menu
 
@@ -36,7 +36,7 @@ Further, there should be a journal called "FoundryGPTContext" and that may be a 
 
 All generations should have a dedicated window for its respective type of generation (outlined below), where the user may fill in the settings as they desire.
 
-The system should have an option in the settings, allowing it to query random actors, items, scenes, and journals to add as context to future generations.
+The system should have an option in the settings, allowing it to query random actors, items, scenes, and journals to add as context to future generations. Each random document source shall be independently selectable.
 
 When generating content with campaign notes or other documents as references, the model shall create new content rather than recreate a source. It may use only one abstract hook across all references combined, and shall not copy source names, wording, identifiable entities, plots, or visual designs. If no usable hook exists, it shall use none. NPC conversations shall continue to portray the chosen actor.
 
@@ -71,7 +71,7 @@ The module should take key things and add them to the FoundryGPTContext journal.
 ## 1: AI Model Support
 The module should support separate text and image models. Both model selectors shall appear in the main settings and image generation shall not have an enable/disable setting. The image API key is optional; when blank, the text API key is used for both services.
 
-The module should also outline which models in the dropdowns are best for what, and will use the most tokens for specific tasks.
+The module should also provide suggested models with descriptions, while allowing provider-supported model IDs to be entered.
 
 ## 2: Data ownership
 Newly generated scenes, actors, items, and journals shall be placed in a root-level FoundryGPT folder for their respective document type. Existing folders shall be reused, and existing documents shall not be moved.

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { FoundryGPTCore } from "../scripts/core.js";
 import { generationFolder } from "../scripts/generators/common.js";
 import { sceneGenerator } from "../scripts/generators/scene.js";
+import "./support/bundled-data.js";
 
 function bundledLists(journalId) {
   const journals = readFileSync(new URL("../packs/foundrygpt-attributes.db", import.meta.url), "utf8")

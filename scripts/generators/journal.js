@@ -1,18 +1,4 @@
-import { generationFolder, parseDocument, SHARED_SLOTS } from "./common.js";
-
-export const questDefinition = {
-  lines: [
-    "Create a system-neutral quest using these selected details.",
-    "Objective: {questObjective}.", "Antagonist: {questAntagonist}.",
-    "Location: {sceneLocation}.", "Complication: {questComplication}.", "Reward: {questReward}.",
-    "Atmosphere: {sceneMood}.", "Faction: {factionType}.", "Threat: {threatType}.", ...SHARED_SLOTS
-  ],
-  outputDefaults: {
-    textPrompt: "Return JSON with title and description fields.",
-    imagePrompt: "Create a narrative illustration for this quest, suitable for Foundry VTT.\n{selectedPrompt}\nQuest details: {description}",
-    rules: { pageName: "Quest" }
-  }
-};
+import { generationFolder, parseDocument } from "./common.js";
 
 export const journalGenerator = {
   parse: (text, id) => parseDocument(text, `Generated ${id}`),

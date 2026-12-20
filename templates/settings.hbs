@@ -1,33 +1,37 @@
 <div class="foundrygpt-app">
+  <nav class="foundrygpt-settings-tabs" aria-label="Settings sections" role="tablist">
+    <button type="button" role="tab" aria-controls="foundrygpt-panel-connection" data-settings-tab="connection">Connection</button>
+    <button type="button" role="tab" aria-controls="foundrygpt-panel-lists" data-settings-tab="lists">Lists &amp; Themes</button>
+    <button type="button" role="tab" aria-controls="foundrygpt-panel-generators" data-settings-tab="generators">Generators</button>
+    <button type="button" role="tab" aria-controls="foundrygpt-panel-context" data-settings-tab="context">System &amp; Context</button>
+    <button type="button" role="tab" aria-controls="foundrygpt-panel-advanced" data-settings-tab="advanced">Advanced</button>
+  </nav>
+  <section id="foundrygpt-panel-connection" role="tabpanel" data-settings-panel="connection">
   <fieldset>
-    <legend>Default Settings</legend>
+    <legend>Connection (client)</legend>
     <label>
       Text API Key
       <input type="password" name="textApiKey" value="{{textApiKey}}" autocomplete="off">
     </label>
     <label>
       Text Model
-      <select name="textModel">
-        {{#each textModels}}
-          <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
-        {{/each}}
-      </select>
+      <input name="textModel" value="{{textModel}}" list="foundrygpt-text-models">
+      <datalist id="foundrygpt-text-models">{{#each textModels}}<option value="{{value}}">{{label}}</option>{{/each}}</datalist>
     </label>
     <label>
       Image Model
-      <select name="imageModel">
-        {{#each imageModels}}
-          <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
-        {{/each}}
-      </select>
+      <input name="imageModel" value="{{imageModel}}" list="foundrygpt-image-models">
+      <datalist id="foundrygpt-image-models">{{#each imageModels}}<option value="{{value}}">{{label}}</option>{{/each}}</datalist>
     </label>
     <label>
       Image API Key (optional; leave blank to use the text API key)
       <input type="password" name="imageApiKey" value="{{imageApiKey}}" autocomplete="off">
     </label>
   </fieldset>
+  </section>
+  <section id="foundrygpt-panel-lists" role="tabpanel" data-settings-panel="lists" hidden>
   <fieldset>
-    <legend>List Themes</legend>
+    <legend>List Themes (client)</legend>
     <p>A list assigned to multiple themes is available when any of its themes is enabled.</p>
     {{#each themes}}
       <label>
@@ -36,14 +40,33 @@
       </label>
     {{/each}}
   </fieldset>
+  {{#if listEditor}}
   <fieldset>
-    <legend>Generation Lists (JSON)</legend>
-    <p>Use <code>"themes": ["Fantasy", "Sci-Fi"]</code> to assign multiple themes. Existing <code>"theme"</code> values remain supported.</p>
-    <textarea name="lists" rows="16">{{lists}}</textarea>
+    <legend>Edit a Cached List</legend>
+    <label>List<select name="listEditorKey">{{#each listEditorChoices}}<option value="{{key}}" {{#if selected}}selected{{/if}}>{{label}} ({{key}})</option>{{/each}}</select></label>
+    <label>Display name<input name="listEditorLabel" value="{{listEditor.label}}"></label>
+    <label><input type="checkbox" name="listEditorEnabled" {{#if listEditor.enabled}}checked{{/if}}> Enabled</label>
+    <label>Themes (comma separated)<input name="listEditorThemes" value="{{listEditor.themes}}"></label>
+    <label>Generator compatibility
+      <select name="listEditorCompatibility">
+        <option value="legacy" {{#if listEditor.legacy}}selected{{/if}}>Legacy key-based compatibility</option>
+        <option value="all" {{#if listEditor.all}}selected{{/if}}>All generators</option>
+        <option value="specific" {{#if listEditor.specific}}selected{{/if}}>Only named generators</option>
+      </select>
+    </label>
+    <label>Generator IDs (comma separated, for named generators)<input name="listEditorGenerators" value="{{listEditor.generators}}"></label>
+    <label>Add options (one per line)<textarea name="listEditorAddOptions" rows="3"></textarea></label>
+    <p>Existing option metadata is preserved. Use the generation window to enable or disable individual options, or advanced JSON to edit their conditions.</p>
+    <button type="button" data-action="apply-list-editor">Apply List Edits to Draft</button>
+  </fieldset>
+  {{/if}}
+  <fieldset>
+    <legend>Import Definitions (client)</legend>
+    <p>Preview and select list and generator definitions before importing. Existing selections are preserved and a backup is created.</p>
     <label>
       Import source
       <select name="listSource">
-        <option value="compendiums">Bundled list compendium</option>
+        <option value="compendiums">Bundled lists and generator profiles</option>
         <option value="character-levels">Bundled character levels only</option>
         {{#each journals}}
           <option value="{{id}}">{{name}}</option>
@@ -51,42 +74,51 @@
       </select>
     </label>
     <button type="button" data-action="import-lists">
-      <i class="fas fa-file-import"></i> Import Lists into Cache
+      <i class="fas fa-file-import"></i> Preview Import
     </button>
+    <button type="button" data-action="restore-import">Restore Last Import Backup</button>
+    <details>
+      <summary>Advanced: edit cached lists as JSON</summary>
+      <p>Use <code>"themes": ["Fantasy", "Sci-Fi"]</code> for themes and <code>"generators": ["scene", "quest"]</code> for compatibility. An empty generators array is shared.</p>
+      <textarea name="lists" rows="16">{{lists}}</textarea>
+    </details>
   </fieldset>
-  <details>
-    <summary>Advanced</summary>
+  </section>
+  <section id="foundrygpt-panel-context" role="tabpanel" data-settings-panel="context" hidden>
     <fieldset>
+      <legend>System &amp; Context</legend>
       <label>
-        Actor description field path
+        Actor description field path (client)
         <input type="text" name="actorDescriptionPath" value="{{actorDescriptionPath}}" placeholder="e.g. system.details.biography.value">
       </label>
       <p>Enter the text field path used by your game system for NPC descriptions.</p>
       <label>
-        Actor notes field path
+        Actor notes field path (client)
         <input type="text" name="actorNotesPath" value="{{actorNotesPath}}" placeholder="e.g. system.details.biography.value">
       </label>
       <p>NPC descriptions and conversations are appended to this field.</p>
       <p>Run the <strong>Find Actor Text Fields</strong> world macro to inspect an actor's available paths.</p>
       <label>
-        Query random actors, items, scenes, and journals for context
+        Query random documents for context (world)
         <input type="checkbox" name="randomContext" {{#if randomContext}}checked{{/if}}>
       </label>
+      <label><input type="checkbox" name="context_actors" {{#if contextSources.actors}}checked{{/if}}> Actors (world)</label>
+      <label><input type="checkbox" name="context_items" {{#if contextSources.items}}checked{{/if}}> Items (world)</label>
+      <label><input type="checkbox" name="context_scenes" {{#if contextSources.scenes}}checked{{/if}}> Scenes (world)</label>
+      <label><input type="checkbox" name="context_journals" {{#if contextSources.journals}}checked{{/if}}> Journals (world)</label>
       <label>
-        Automated notetaking
+        Automated notetaking (world)
         <input type="checkbox" name="autoNotetaking" {{#if autoNotetaking}}checked{{/if}}>
       </label>
       <label>
-        Review and edit the prepared prompt before generation
-        <input type="checkbox" name="reviewPreparedPrompt" {{#if reviewPreparedPrompt}}checked{{/if}}>
-      </label>
-      <label>
-        Context weight (0-100)
+        Context weight (0-100, world)
         <input type="range" name="contextWeight" min="0" max="100" value="{{contextWeight}}">
       </label>
     </fieldset>
+  </section>
+  <section id="foundrygpt-panel-generators" role="tabpanel" data-settings-panel="generators" hidden>
     <fieldset>
-      <legend>Generator Creator / Editor</legend>
+      <legend>Generator Creator / Editor (client)</legend>
       <p>Adopt the revised built-in generators after importing the revised lists. Your current built-in definitions are backed up; custom generators are unchanged.</p>
       <button type="button" data-action="adopt-generators">Use Revised Built-in Generators</button>
       <button type="button" data-action="restore-generators">Restore Previous Built-in Generators</button>
@@ -112,6 +144,11 @@
         </select>
       </label>
       <label>System document type (optional)<input name="generatorDocumentType" value="{{editor.documentType}}" placeholder="e.g. npc"></label>
+      <label>Image size
+        <select name="generatorImageSize">{{#each editor.imageSizes}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select>
+      </label>
+      <details>
+      <summary>Advanced: options, bindings, and output JSON</summary>
       <label>Output rules (JSON)<textarea name="generatorOutputRules" rows="4">{{editor.outputRules}}</textarea></label>
       <p>Scene rules: <code>{"padding": 0, "grid": "square"}</code> (grid may be "square" or "gridless"). Journal rule: <code>{"pageName": "Quest"}</code>. Actors and items use <code>{}</code>.</p>
       <label>Scene scale descriptions (JSON; scene outputs only)<textarea name="generatorSceneScales" rows="5">{{editor.sceneScales}}</textarea></label>
@@ -119,6 +156,7 @@
       <label>List bindings and option conditions (JSON)<textarea name="generatorLists" rows="12">{{editor.lists}}</textarea></label>
       <label><input type="checkbox" name="generatorOtherLists" {{#if editor.includeOtherLists}}checked{{/if}}> Include other compatible lists</label>
       <p>Each list binding has a key and prompt containing its {key}; optional when conditions map option IDs to selected values. Options use choices or sourceList.</p>
+      </details>
       <button type="button" data-action="save-generator"><i class="fas fa-save"></i> Save Generator</button>
       <label>
         Open generator
@@ -126,7 +164,16 @@
       </label>
       <button type="button" data-action="open-generator"><i class="fas fa-wand-magic-sparkles"></i> Open Generator</button>
     </fieldset>
-  </details>
+  </section>
+  <section id="foundrygpt-panel-advanced" role="tabpanel" data-settings-panel="advanced" hidden>
+    <fieldset>
+      <legend>Advanced (client)</legend>
+      <label>Review and edit the prepared prompt before generation
+        <input type="checkbox" name="reviewPreparedPrompt" {{#if reviewPreparedPrompt}}checked{{/if}}>
+      </label>
+      <p>Model names accept provider-supported custom values. API keys are stored in client settings and are never imported from journals.</p>
+    </fieldset>
+  </section>
   <div class="foundrygpt-actions">
     <button type="button" data-action="save-settings"><i class="fas fa-save"></i> Save Settings</button>
   </div>

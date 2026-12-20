@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FoundryGPTCore } from "../scripts/core.js";
 import { FoundryGPTProvider } from "../scripts/provider.js";
+import "./support/bundled-data.js";
 
 test("default lists include Fantasy and Sci-Fi themes", () => {
   const lists = FoundryGPTCore.defaultLists();
@@ -198,7 +199,7 @@ test("the single list compendium contains named journals with complete list page
   const lines = readFileSync(path, "utf8").trim().split(/\r?\n/).filter(Boolean);
   const journals = lines.map(line => JSON.parse(line));
   assert.deepEqual(journals.map(journal => journal.name).sort(), [
-    "Character Levels", "Items", "Location Types", "NPC Traits", "Quests", "Scenes", "Factions, Threats and Technology"
+    "Character Levels", "Items", "Location Types", "NPC Traits", "Quests", "Scenes", "Factions, Threats and Technology", "Generator Profiles"
   ].sort());
   const keys = new Set();
   for (const journal of journals) {
@@ -209,6 +210,10 @@ test("the single list compendium contains named journals with complete list page
     assert.equal(journal.pages[0].type, "text");
     const definitions = JSON.parse(journal.pages[0].text.content.replace(/^<pre>|<\/pre>$/g, ""));
     assert.ok(Object.keys(definitions).length > 0);
+    if (journal.flags.FoundryGPT.kind === "generators") {
+      for (const [id, generator] of Object.entries(definitions)) FoundryGPTCore.validateGenerator(id, generator);
+      continue;
+    }
     for (const [key, list] of Object.entries(definitions)) {
       assert.equal(keys.has(key), false, `duplicate list ${key}`);
       keys.add(key);
@@ -222,6 +227,7 @@ test("every major generation has fully defined compendium lists", () => {
   const lines = readFileSync(new URL("../packs/foundrygpt-attributes.db", import.meta.url), "utf8").trim().split(/\r?\n/);
   const combined = Object.assign({}, ...lines.map(line => {
     const journal = JSON.parse(line);
+    if (journal.flags.FoundryGPT.kind !== "lists") return {};
     return JSON.parse(journal.pages[0].text.content.replace(/^<pre>|<\/pre>$/g, ""));
   }));
   for (const key of [

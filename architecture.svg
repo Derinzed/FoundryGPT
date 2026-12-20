@@ -1,0 +1,171 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1360" viewBox="0 0 1680 1360" role="img" aria-labelledby="title description">
+  <title id="title">FoundryGPT module architecture</title>
+  <desc id="description">Architecture of FoundryGPT showing journal-defined data, client settings, generator UI, the text and image generation pipeline, OpenAI provider, system adapter, Foundry documents, generated files, and actor chat.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 L9 4.5 L0 9 Z" fill="#62748c"/>
+    </marker>
+    <marker id="arrow-accent" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="strokeWidth">
+      <path d="M0 0 L9 4.5 L0 9 Z" fill="#4966b2"/>
+    </marker>
+    <filter id="shadow" x="-10%" y="-15%" width="120%" height="135%">
+      <feDropShadow dx="0" dy="3" stdDeviation="5" flood-color="#192b4d" flood-opacity=".08"/>
+    </filter>
+    <style>
+      .bg { fill: #f3f6fb; }
+      .title { font: 700 34px 'Segoe UI', Arial, sans-serif; fill: #17233c; }
+      .subtitle { font: 16px 'Segoe UI', Arial, sans-serif; fill: #586a83; }
+      .eyebrow { font: 700 12px 'Segoe UI', Arial, sans-serif; letter-spacing: 1.4px; fill: #637592; }
+      .heading { font: 700 20px 'Segoe UI', Arial, sans-serif; fill: #192945; }
+      .cardtitle { font: 700 17px 'Segoe UI', Arial, sans-serif; fill: #1d2c49; }
+      .body { font: 14px 'Segoe UI', Arial, sans-serif; fill: #465a74; }
+      .small { font: 13px 'Segoe UI', Arial, sans-serif; fill: #50637e; }
+      .tiny { font: 12px 'Segoe UI', Arial, sans-serif; fill: #5b6d86; }
+      .mono { font: 13px Consolas, monospace; fill: #50637e; }
+      .white { fill: #fff; stroke: #dce5f0; stroke-width: 1.5; filter: url(#shadow); }
+      .group { fill: #eaf0fa; stroke: #d4dfef; stroke-width: 1.5; }
+      .step { fill: #fff; stroke: #cdd9ec; stroke-width: 1.5; }
+      .tag { fill: #e9efff; }
+      .tagtext { font: 700 12px 'Segoe UI', Arial, sans-serif; fill: #425fa9; }
+      .line { fill: none; stroke: #62748c; stroke-width: 2; marker-end: url(#arrow); }
+      .flow { fill: none; stroke: #4966b2; stroke-width: 2.4; marker-end: url(#arrow-accent); }
+      .call { fill: none; stroke: #9b79ba; stroke-width: 1.8; stroke-dasharray: 5 5; }
+    </style>
+  </defs>
+
+  <rect class="bg" width="1680" height="1360"/>
+  <text class="title" x="48" y="58">FoundryGPT Architecture</text>
+  <text class="subtitle" x="50" y="86">Foundry VTT 13 module  |  journal-driven configuration and trusted generation handlers</text>
+
+  <rect class="white" x="40" y="135" width="375" height="185" rx="14"/>
+  <rect class="white" x="445" y="135" width="375" height="185" rx="14"/>
+  <rect class="white" x="850" y="135" width="375" height="185" rx="14"/>
+  <rect class="white" x="1255" y="135" width="385" height="185" rx="14"/>
+
+  <text class="eyebrow" x="62" y="163">BUNDLED DATA</text>
+  <text class="cardtitle" x="62" y="190">Generation Lists compendium</text>
+  <text class="body" x="62" y="216">List journals + Generator Profiles journal</text>
+  <text class="body" x="62" y="239">World copies can be edited and imported.</text>
+  <text class="small" x="62" y="271">Versioned definitions; no executable code</text>
+  <text class="mono" x="62" y="296">journal-data.js</text>
+
+  <text class="eyebrow" x="467" y="163">CLIENT SETTINGS</text>
+  <text class="cardtitle" x="467" y="190">Cached configuration</text>
+  <text class="body" x="467" y="216">Generators, lists, themes and selections</text>
+  <text class="body" x="467" y="239">Templates, import backups and provenance</text>
+  <text class="small" x="467" y="271">API keys and model choices stay client-side.</text>
+  <text class="tiny" x="467" y="296">Empty generator cache initializes from the pack.</text>
+
+  <text class="eyebrow" x="872" y="163">USER ENTRY POINTS</text>
+  <text class="cardtitle" x="872" y="190">Foundry interface</text>
+  <text class="body" x="872" y="216">Settings, generator windows and macros</text>
+  <text class="body" x="872" y="239">Overrides, options and list checkboxes</text>
+  <text class="small" x="872" y="271">List-free mode uses the text request.</text>
+  <text class="mono" x="872" y="296">templates  |  foundrygpt.js</text>
+
+  <text class="eyebrow" x="1277" y="163">OPTIONAL WORLD CONTEXT</text>
+  <text class="cardtitle" x="1277" y="190">Campaign references</text>
+  <text class="body" x="1277" y="216">FoundryGPTContext journal and optionally</text>
+  <text class="body" x="1277" y="239">random actors, items, scenes or journals</text>
+  <text class="small" x="1277" y="271">World settings control sources and weight.</text>
+  <text class="tiny" x="1277" y="296">References supply at most one abstract hook.</text>
+
+  <path class="line" d="M415 224 H445"/>
+  <text class="tiny" x="382" y="210">import</text>
+
+  <rect class="group" x="40" y="385" width="1600" height="340" rx="16"/>
+  <path class="line" d="M632 320 V350 H48 V520 H64"/>
+  <path class="line" d="M1037 320 V365 H56 V550 H64"/>
+  <path class="line" d="M1448 320 V350 H1150 V452"/>
+
+  <text class="eyebrow" x="64" y="414">GENERATION ORCHESTRATION</text>
+  <text class="heading" x="64" y="440">One request flows through data-driven prompts and trusted code</text>
+
+  <rect class="step" x="64" y="458" width="274" height="145" rx="11"/>
+  <rect class="step" x="378" y="458" width="274" height="145" rx="11"/>
+  <rect class="step" x="692" y="458" width="274" height="145" rx="11"/>
+  <rect class="step" x="1006" y="458" width="274" height="145" rx="11"/>
+  <rect class="step" x="1320" y="458" width="294" height="145" rx="11"/>
+  <path class="flow" d="M338 530 H378"/>
+  <path class="flow" d="M652 530 H692"/>
+  <path class="flow" d="M966 530 H1006"/>
+  <path class="flow" d="M1280 530 H1320"/>
+
+  <text class="eyebrow" x="82" y="482">01  SELECT</text>
+  <text class="cardtitle" x="82" y="508">Build input prompt</text>
+  <text class="small" x="82" y="533">Validate options; select enabled</text>
+  <text class="small" x="82" y="553">themed list values randomly.</text>
+  <text class="mono" x="82" y="581">core.js</text>
+
+  <text class="eyebrow" x="396" y="482">02  PREPARE</text>
+  <text class="cardtitle" x="396" y="508">Pre-generation</text>
+  <text class="small" x="396" y="533">Text model formats the selected</text>
+  <text class="small" x="396" y="553">inputs into a prepared prompt.</text>
+  <text class="mono" x="396" y="581">preGenerationPrompt</text>
+
+  <text class="eyebrow" x="710" y="482">03  REVIEW</text>
+  <text class="cardtitle" x="710" y="508">Optional prompt review</text>
+  <text class="small" x="710" y="533">User can edit or cancel before</text>
+  <text class="small" x="710" y="553">the remaining generation calls.</text>
+  <text class="mono" x="710" y="581">DialogV2</text>
+
+  <text class="eyebrow" x="1024" y="482">04  GENERATE TEXT</text>
+  <text class="cardtitle" x="1024" y="508">Content + parsing</text>
+  <text class="small" x="1024" y="533">Add context and output / system</text>
+  <text class="small" x="1024" y="553">instructions; parse the response.</text>
+  <text class="mono" x="1024" y="581">output handler</text>
+
+  <text class="eyebrow" x="1338" y="482">05  GENERATE IMAGE</text>
+  <text class="cardtitle" x="1338" y="508">Image request</text>
+  <text class="small" x="1338" y="533">Use prepared prompt and generated</text>
+  <text class="small" x="1338" y="553">description; apply image sizing.</text>
+  <text class="mono" x="1338" y="581">provider.js</text>
+
+  <rect x="376" y="635" width="1238" height="61" rx="10" fill="#f3edfa" stroke="#dacbe9" stroke-width="1.5"/>
+  <path class="call" d="M515 603 V635 M1143 603 V635 M1467 603 V635"/>
+  <text class="cardtitle" x="398" y="661">OpenAI provider</text>
+  <text class="small" x="398" y="681">HTTPS text calls for preparation and content; image call for artwork. Credentials come from client settings.</text>
+
+  <path class="line" d="M1467 725 V767"/>
+  <rect class="white" x="40" y="778" width="465" height="176" rx="14"/>
+  <rect class="white" x="548" y="778" width="535" height="176" rx="14"/>
+  <rect class="white" x="1124" y="778" width="516" height="176" rx="14"/>
+  <text class="eyebrow" x="62" y="806">TRUSTED OUTPUT HANDLERS</text>
+  <text class="cardtitle" x="62" y="833">Scene  |  Actor  |  Item  |  Journal</text>
+  <text class="body" x="62" y="859">Parse results and create Foundry documents.</text>
+  <text class="small" x="62" y="885">Scene dimensions match the generated image.</text>
+  <text class="mono" x="62" y="928">scripts\generators\</text>
+
+  <text class="eyebrow" x="570" y="806">SYSTEM ADAPTER</text>
+  <text class="cardtitle" x="570" y="833">Pathfinder 2e NPC support</text>
+  <text class="body" x="570" y="859">Builds NPC statistics; resolves items, spells and feats</text>
+  <text class="small" x="570" y="885">from accessible Item compendiums. Other systems get</text>
+  <text class="small" x="570" y="905">an image and description, without NPC mechanics.</text>
+  <text class="mono" x="570" y="928">adapters\index.js  |  adapters\pf2e.js</text>
+
+  <text class="eyebrow" x="1146" y="806">ASSET STORAGE</text>
+  <text class="cardtitle" x="1146" y="833">Foundry FilePicker</text>
+  <text class="body" x="1146" y="859">Generated images and description files</text>
+  <text class="small" x="1146" y="885">are saved before document creation.</text>
+  <text class="mono" x="1146" y="928">Generated\Images  |  Generated\Descriptions</text>
+  <path class="line" d="M505 864 H548"/>
+  <path class="line" d="M1382 954 V980 H420 V954"/>
+
+  <rect class="white" x="40" y="1010" width="1600" height="118" rx="14"/>
+  <path class="line" d="M210 954 V1000"/>
+  <text class="eyebrow" x="64" y="1039">GENERATED WORLD DOCUMENTS</text>
+  <text class="cardtitle" x="64" y="1065">Scenes, actors, items and journals</text>
+  <text class="body" x="64" y="1093">Each created document goes into the root-level FoundryGPT folder for its document type; images and descriptions remain in module storage.</text>
+  <rect class="tag" x="1324" y="1041" width="286" height="49" rx="9"/>
+  <text class="tagtext" x="1342" y="1071">FOUNDRY DOCUMENT DIRECTORIES</text>
+
+  <rect class="white" x="40" y="1160" width="1600" height="124" rx="14"/>
+  <text class="eyebrow" x="64" y="1189">SEPARATE WORKFLOW</text>
+  <text class="cardtitle" x="64" y="1217">Actor chat</text>
+  <text class="body" x="64" y="1245">Actor description + optional campaign context</text>
+  <path class="line" d="M465 1237 H525"/>
+  <text class="body" x="539" y="1245">OpenAI text provider</text>
+  <path class="line" d="M730 1237 H790"/>
+  <text class="body" x="804" y="1245">Append to actor notes + save chat transcript</text>
+  <text class="tiny" x="64" y="1320">Dashed lines denote API calls. Arrows denote data flow; PF2e behavior and document creation stay in trusted module code.</text>
+</svg>

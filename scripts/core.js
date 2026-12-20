@@ -1,5 +1,4 @@
-import { PROMPT_TEMPLATES, defaultGenerators, withOutputDefaults } from "./generators/defaults.js";
-import { DEFAULT_LISTS } from "./list-defaults.js";
+let bundledData;
 
 const LIST_LABELS = {
   sceneWorld: "Setting Genre",
@@ -40,18 +39,40 @@ const LIST_LABELS = {
 };
 
 export class FoundryGPTCore {
+  static setBundledData(data) {
+    bundledData = structuredClone(data);
+  }
+
   static defaultGenerators() {
-    return defaultGenerators();
+    if (!bundledData) throw new Error("Bundled journal definitions are not loaded yet.");
+    return structuredClone(bundledData.generators);
   }
 
   static withOutputDefaults(generator) {
-    return withOutputDefaults(generator);
+    const defaults = Object.values(this.defaultGenerators()).find(entry => entry.output.type === generator.output.type);
+    if (!defaults) throw new Error(`No bundled defaults for output type "${generator.output.type}".`);
+    return {
+      ...generator,
+      basePrompt: generator.output.type === "actor" && generator.basePrompt === "Create a system-neutral non-player character using these selected details."
+        ? defaults.basePrompt : generator.basePrompt,
+      preGenerationPrompt: generator.preGenerationPrompt ?? defaults.preGenerationPrompt,
+      textPrompt: generator.textPrompt ?? defaults.textPrompt,
+      imagePrompt: generator.imagePrompt ?? defaults.imagePrompt,
+      output: {
+        ...generator.output,
+        rules: { ...defaults.output.rules, ...generator.output.rules },
+        ...(defaults.output.sceneScales ? { sceneScales: { ...(generator.output.sceneScales ?? defaults.output.sceneScales) } } : {})
+      }
+    };
   }
 
   static validateGenerator(id, generator) {
     if (!/^[a-z][a-z0-9_-]*$/.test(id) || ["__proto__", "constructor", "prototype"].includes(id)) throw new Error("Generator IDs must start with a lowercase letter and contain only lowercase letters, numbers, underscores, or hyphens.");
     if (!generator || typeof generator !== "object" || typeof generator.label !== "string" || !generator.label.trim() || typeof generator.basePrompt !== "string" || !generator.basePrompt.trim()) throw new Error(`Generator "${id}" needs a label and basePrompt.`);
     if (!["scene", "actor", "item", "journal"].includes(generator.output?.type)) throw new Error(`Generator "${id}" must create a scene, actor, item, or journal.`);
+    if (generator.output.imageSize !== undefined && !["auto", "1024x1024", "1536x1024", "1024x1536"].includes(generator.output.imageSize)) {
+      throw new Error(`Generator "${id}" has an invalid image size.`);
+    }
     for (const key of ["preGenerationPrompt", "textPrompt", "imagePrompt"]) {
       if (generator[key] !== undefined && (typeof generator[key] !== "string" || !generator[key].trim())) throw new Error(`Generator "${id}" needs a non-empty ${key}.`);
     }
@@ -81,6 +102,7 @@ export class FoundryGPTCore {
         throw new Error(`Option "${option.id}" needs non-empty string choices or a sourceList.`);
       }
       if (option.default !== undefined && (typeof option.default !== "string" || (!option.sourceList && !option.choices.includes(option.default)))) throw new Error(`Option "${option.id}" has an invalid default.`);
+      if (option.disableWithLists !== undefined && typeof option.disableWithLists !== "boolean") throw new Error(`Option "${option.id}" has an invalid disableWithLists flag.`);
       if (option.when && Object.keys(option.when).some(key => !optionIds.has(key))) throw new Error(`Option "${option.id}" may only depend on an earlier option.`);
       optionIds.add(option.id);
     }
@@ -167,7 +189,8 @@ export class FoundryGPTCore {
   }
 
   static defaultLists() {
-    return structuredClone(DEFAULT_LISTS);
+    if (!bundledData) throw new Error("Bundled journal definitions are not loaded yet.");
+    return structuredClone(bundledData.lists);
   }
 
   static randomIndex(length, rng = Math.random) {
@@ -199,7 +222,10 @@ export class FoundryGPTCore {
     const types = ["scene", "npc", "item", "quest"];
     return Object.fromEntries(Object.entries(lists ?? {}).filter(([key, list]) => {
       const owner = types.find(candidate => key.startsWith(candidate));
-      return !list.excludeFromAutomatic && (!owner || owner === type);
+      const compatible = Array.isArray(list.generators)
+        ? !list.generators.length || list.generators.includes(type)
+        : !owner || owner === type;
+      return !list.excludeFromAutomatic && compatible;
     }));
   }
 
@@ -211,7 +237,8 @@ export class FoundryGPTCore {
   }
 
   static buildPrompt(type, lists, override = "", rng = Math.random) {
-    if (!Object.hasOwn(PROMPT_TEMPLATES, type)) throw new Error(`Unknown generation type: ${type}`);
+    const generator = this.defaultGenerators()[type];
+    if (!generator) throw new Error(`Unknown generation type: ${type}`);
     const relevant = this.listsForType(type, lists);
     const selections = {};
     for (const [key, list] of Object.entries(relevant)) {
@@ -220,7 +247,7 @@ export class FoundryGPTCore {
     }
 
     const used = new Set();
-    const lines = PROMPT_TEMPLATES[type].flatMap(line => {
+    const lines = [generator.basePrompt, ...generator.lists.map(binding => binding.prompt)].flatMap(line => {
       const match = line.match(/\{([A-Za-z0-9_]+)\}/);
       if (!match) return [line];
       const key = match[1];

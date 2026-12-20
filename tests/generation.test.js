@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FoundryGPTStorage } from "../scripts/storage.js";
 import { FoundryGPTCore } from "../scripts/core.js";
+import "./support/bundled-data.js";
 
 test("generator template nests the list-mode block around the list controls only", () => {
   const template = readFileSync(new URL("../templates/generator.hbs", import.meta.url), "utf8");
@@ -195,6 +196,11 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(imageRequest.body.model, "gpt-image-2.6-flare");
   assert.equal(dialogOptions.length, 0);
 
+  settings.generators.scene.output.imageSize = "1536x1024";
+  await module.api.generate("scene");
+  assert.equal(requests.splice(0)[1].body.size, "1536x1024");
+  delete settings.generators.scene.output.imageSize;
+
   settings.advancedImage = true;
   await module.api.generate("scene");
   assert.equal(requests.splice(0)[1].authorization, "Bearer sk-image");
@@ -222,6 +228,10 @@ test("scene generation sends text and image requests using the configured keys",
     actorNotesPath: { value: "" },
     contextWeight: { value: "0" },
     randomContext: { checked: false },
+    context_actors: { checked: true },
+    context_items: { checked: true },
+    context_scenes: { checked: true },
+    context_journals: { checked: true },
     autoNotetaking: { checked: false },
     reviewPreparedPrompt: { checked: false }
   };
@@ -592,7 +602,7 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(settings.lists.sciWorld.enabled, false);
   settings.lists.sceneWorld.enabled = false;
   await callbacks.ready();
-  assert.equal(packLoads, 0);
+  assert.equal(packLoads, 1);
   assert.equal(settings.lists.sceneWorld.enabled, false);
 
   settings.contextWeight = 50;
@@ -620,6 +630,12 @@ test("scene generation sends text and image requests using the configured keys",
     assert.match(referenceImage.body.prompt, /without copying or recreating reference material or introducing additional reference hooks/);
     assert.doesNotMatch(referenceImage.body.prompt, /Reference Actor|Reference Item|Reference Scene|Reference campaign notes/);
   }
+  settings.contextSources = { actors: true, items: false, scenes: false, journals: false };
+  await module.api.generate("scene");
+  const [filteredReference] = requests.splice(0);
+  assert.match(filteredReference.body.messages[1].content, /Random actor: Reference Actor/);
+  assert.doesNotMatch(filteredReference.body.messages[1].content, /Random item:|Random scene:|Random journal:/);
+  settings.contextSources = { actors: true, items: true, scenes: true, journals: true };
 
   settings.contextWeight = 0;
   settings.randomContext = false;
@@ -670,7 +686,7 @@ test("scene generation sends text and image requests using the configured keys",
 
   const settingHandlers = {};
   const editorFields = {
-    generatorId: { value: "lore" }, generatorLabel: { value: "Lore" },
+    generatorId: { value: "lore" }, generatorLabel: { name: "generatorLabel", value: "Lore" },
     generatorPrompt: { value: "Create a legend." }, generatorOptions: { value: "[]" },
     generatorLists: { value: "[]" }, generatorOutput: { value: "journal" },
     generatorPreGenerationPrompt: { value: "Prepare a myth with these inputs." },
@@ -691,7 +707,7 @@ test("scene generation sends text and image requests using the configured keys",
       if (name && editorFields[name]) return editorFields[name];
       return { addEventListener: (_event, handler) => { settingHandlers[selector] = handler; } };
     },
-    querySelectorAll: () => [editorFields.lists, editorFields.textApiKey]
+    querySelectorAll: selector => selector === "[name]" ? [editorFields.lists, editorFields.textApiKey, editorFields.generatorLabel] : []
   };
   await app._onRender({}, {});
   await settingHandlers['[data-action="save-generator"]']();
@@ -699,6 +715,17 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(settings.generators.lore.preGenerationPrompt, "Prepare a myth with these inputs.");
   assert.equal(settings.generators.lore.imagePrompt, "Create an illustration. {description}");
   assert.equal(app.settingsDraft.fields.textApiKey.value, "unsaved-key");
+  app.editorId = "scene";
+  editorFields.generatorLabel.value = "Unsaved scene";
+  app.captureGeneratorDraft();
+  app.editorId = "npc";
+  editorFields.generatorLabel.value = "Unsaved NPC";
+  app.captureGeneratorDraft();
+  app.editorId = "scene";
+  editorFields.generatorLabel.value = "reset";
+  await app._onRender({}, {});
+  assert.equal(editorFields.generatorLabel.value, "Unsaved scene");
+  app.editorId = "lore";
   settings.generators.scene.label = "My customized scene";
   confirm = false;
   await settingHandlers['[data-action="adopt-generators"]']();
@@ -728,39 +755,88 @@ test("scene generation sends text and image requests using the configured keys",
 
   settings.lists.sceneShipType = { enabled: true, options: ["Custom legacy ship"] };
   editorFields.lists.value = JSON.stringify(settings.lists);
+  dialogs.push(bundledJournals.flatMap(journal => {
+    const definitions = JSON.parse(journal.pages[0].text.content.replace(/^<pre>|<\/pre>$/g, ""));
+    return Object.keys(definitions);
+  }).map((_, index) => index));
   await settingHandlers['[data-action="import-lists"]']();
-  assert.equal(packLoads, 1);
+  assert.equal(packLoads, 2);
+  const preview = dialogOptions.at(-1);
+  assert.match(preview.content, /replace|existing/);
+  assert.deepEqual(preview.buttons[0].callback(null, { form: { querySelectorAll: () => [{ value: "0" }, { value: "2" }] } }), [0, 2]);
+  assert.equal(settings.importBackups.length, 1);
+  assert.equal(settings.importProvenance.lists.sceneLocation.sourceId, "compendiums");
   assert.ok(settings.lists.sceneLocation.options.some(option => option.value === "Merchant ship"));
   assert.deepEqual(settings.lists.sceneShipType.options, ["Custom legacy ship"]);
-  assert.equal(settings.lists.sceneShipType.excludeFromAutomatic, true);
+  assert.equal(settings.lists.sceneShipType.excludeFromAutomatic, undefined);
   assert.deepEqual(settings.lists.npcLevel.options, Array.from({ length: 20 }, (_, i) => String(i + 1)));
   editorFields.listSource.value = "character-levels";
   settings.lists.sceneLocation.options = ["Custom ship"];
   editorFields.lists.value = JSON.stringify(settings.lists);
+  dialogs.push([0]);
   await settingHandlers['[data-action="import-lists"]']();
-  assert.equal(packLoads, 2);
+  assert.equal(packLoads, 3);
   assert.deepEqual(settings.lists.sceneLocation.options, ["Custom ship"]);
   editorFields.listSource.value = "compendiums";
   settings.lists.sceneLocation.options = ["Custom ship"];
   editorFields.lists.value = JSON.stringify(settings.lists);
-  confirm = false;
+  const backupCount = settings.importBackups.length;
+  dialogs.push(null);
   await settingHandlers['[data-action="import-lists"]']();
   assert.deepEqual(settings.lists.sceneLocation.options, ["Custom ship"]);
-  confirm = true;
-  const worldJournal = { pages: [{ name: "Custom lists", text: { content: JSON.stringify({
+  assert.equal(settings.importBackups.length, backupCount);
+  const worldJournal = { name: "Custom lists", pages: [{ name: "Custom lists", text: { content: JSON.stringify({
     sceneLocation: { enabled: true, options: ["World ship"] },
     sceneMood: { themes: ["Fantasy", "Sci-Fi"], enabled: true, options: ["Imported shared mood"] }
   }) } }] };
   globals.game.journal.get = () => worldJournal;
   editorFields.listSource.value = "world-journal";
   editorFields.lists.value = JSON.stringify(settings.lists);
+  const previousMood = structuredClone(settings.lists.sceneMood);
+  dialogs.push([0]);
   await settingHandlers['[data-action="import-lists"]']();
   assert.deepEqual(settings.lists.sceneLocation.options, ["World ship"]);
-  const savedThemeStates = settings.themeStates;
-  settings.themeStates = { Fantasy: false, "Sci-Fi": false };
-  generator.optionValues.sceneScale = "city";
-  assert.equal((await generator._prepareContext()).listRows.some(row => row.key === "sceneMood"), false);
-  settings.themeStates = savedThemeStates;
+  assert.deepEqual(settings.lists.sceneMood, previousMood);
+  editorFields.lists.value = JSON.stringify(settings.lists);
+  await settingHandlers['[data-action="restore-import"]']();
+  assert.deepEqual(settings.lists.sceneLocation.options, ["Custom ship"]);
+  assert.equal(settings.importBackups.length, backupCount);
+
+  const listHandlers = {};
+  const gui = new settingsClass();
+  const guiFields = {
+    lists: { name: "lists", value: JSON.stringify({ custom: {
+      label: "Before", enabled: true, options: [{ value: "A", theme: "Fantasy" }]
+    } }) },
+    listEditorKey: { name: "listEditorKey", value: "custom" },
+    listEditorLabel: { name: "listEditorLabel", value: "After" },
+    listEditorEnabled: { name: "listEditorEnabled", checked: false },
+    listEditorThemes: { name: "listEditorThemes", value: "Fantasy, Sci-Fi" },
+    listEditorCompatibility: { name: "listEditorCompatibility", value: "specific" },
+    listEditorGenerators: { name: "listEditorGenerators", value: "scene, quest" },
+    listEditorAddOptions: { name: "listEditorAddOptions", value: "B\nB" }
+  };
+  for (const [name, field] of Object.entries(guiFields)) {
+    field.addEventListener = (_event, handler) => { listHandlers[name] = handler; };
+  }
+  gui.element = {
+    querySelector(selector) {
+      const name = selector.match(/^\[name="(.*)"\]$/)?.[1];
+      if (name) return guiFields[name] ?? null;
+      return { addEventListener: (_event, handler) => { listHandlers[selector] = handler; } };
+    },
+    querySelectorAll: selector => selector === "[name]" ? Object.values(guiFields) : []
+  };
+  await gui._onRender({ listEditorKey: "custom" }, {});
+  listHandlers.listEditorLabel();
+  await assert.rejects(() => gui.saveSettings(), /Apply the list editor changes/);
+  listHandlers['[data-action="apply-list-editor"]']();
+  const editedList = JSON.parse(guiFields.lists.value).custom;
+  assert.equal(editedList.label, "After");
+  assert.equal(editedList.enabled, false);
+  assert.deepEqual(editedList.generators, ["scene", "quest"]);
+  assert.deepEqual(editedList.themes, ["Fantasy", "Sci-Fi"]);
+  assert.deepEqual(editedList.options, [{ value: "A", theme: "Fantasy" }, "B"]);
 
   const actor = {
     name: "NPC", isOwner: true,

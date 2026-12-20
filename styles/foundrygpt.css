@@ -13,6 +13,12 @@
 .foundrygpt-app .foundrygpt-list-options label { display: inline-flex; align-items: center; gap: 0.25rem; }
 .foundrygpt-app .foundrygpt-list-options input[type="checkbox"] { flex: 0 0 auto; margin: 0; }
 .foundrygpt-app textarea[name="override"] { min-height: 3.5rem; }
+.foundrygpt-settings-tabs { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-bottom: 0.5rem; }
+.foundrygpt-settings-tabs button { flex: 1 1 auto; }
+.foundrygpt-settings-tabs button[aria-selected="true"] { font-weight: bold; }
+.foundrygpt-app [data-settings-panel][hidden] { display: none; }
+.foundrygpt-import-preview { max-height: 24rem; overflow-y: auto; }
+.foundrygpt-import-preview label { display: block; }
 .foundrygpt-generation-status { display: flex; align-items: center; gap: 0.5rem; }
 .foundrygpt-generation-status[hidden] { display: none; }
 .foundrygpt-generation-status::before { content: ""; width: 0.9rem; height: 0.9rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: foundrygpt-spin 1s linear infinite; }

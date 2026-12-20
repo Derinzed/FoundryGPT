@@ -33,8 +33,3 @@ export function parseDocument(text, fallbackName) {
 export function renderPrompt(template, values) {
   return template.replace(/\{(selectedPrompt|description|sceneScale|sceneScaleDetail)\}/g, (_match, key) => values[key] ?? "");
 }
-export const SHARED_SLOTS = [
-  "Setting genre: {sceneWorld}.",
-  "Technology: {sciTech}."
-];
-

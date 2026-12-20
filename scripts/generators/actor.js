@@ -1,21 +1,8 @@
 import { getActorTextField, appendActorNotes } from "../actor-text.js";
 import { getSystemAdapter } from "../adapters/index.js";
-import { generationFolder, parseJsonResponse, SHARED_SLOTS } from "./common.js";
+import { generationFolder, parseJsonResponse } from "./common.js";
 
 const MODULE_ID = "FoundryGPT";
-
-export const npcDefinition = {
-  lines: [
-    "Create a non-player character using these selected details.",
-    "Ancestry: {npcRace}.", "Gender: {npcGender}.", "Age: {npcAge}.", "Class or role: {npcClass}.", "Character level: {npcLevel}.",
-    "Background: {npcBackground}.", "Personality: {npcPersonality}.", "Motivation: {npcMotivation}.",
-    "Appearance: {npcAppearance}.", "Faction: {factionType}.", ...SHARED_SLOTS
-  ],
-  outputDefaults: {
-    textPrompt: "Create an original character with a useful description.",
-    imagePrompt: "Create a character portrait of the NPC described below, suitable for an actor and token in Foundry VTT. The character is the main subject.\n{selectedPrompt}\nNPC details: {description}"
-  }
-};
 
 export const actorGenerator = {
   prepare(generator, _options, selections) {
