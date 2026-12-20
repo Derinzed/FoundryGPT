@@ -1,9 +1,9 @@
-import { parseDocument, SHARED_SLOTS } from "./common.js";
+import { generationFolder, parseDocument, SHARED_SLOTS } from "./common.js";
 
 export const itemDefinition = {
   lines: [
     "Create a system-neutral game item using these selected details.",
-    "Item type: {itemType}.", "Material: {itemMaterial}.", "Quality: {itemQuality}.",
+    "Item type: {itemType}.", "Material: {itemMaterial}.", "Craftsmanship: {itemQuality}.", "Condition: {itemCondition}.",
     "Rarity: {itemRarity}.", "Power: {itemPower}.", "Age: {itemAge}.", ...SHARED_SLOTS
   ],
   outputDefaults: {
@@ -17,7 +17,7 @@ export const itemGenerator = {
   async create({ generator, name, description, imagePath }) {
     const itemType = generator.output.documentType || (CONFIG.Item?.documentClass?.TYPES?.includes("equipment")
       ? "equipment" : CONFIG.Item?.documentClass?.TYPES?.[0] ?? "item");
-    await Item.create({ name, type: itemType, img: imagePath, flags: { FoundryGPT: { description } } });
+    await Item.create({ name, folder: await generationFolder("Item"), type: itemType, img: imagePath, flags: { FoundryGPT: { description } } });
     ui.notifications.info(`FoundryGPT created item "${name}".`);
   }
 };

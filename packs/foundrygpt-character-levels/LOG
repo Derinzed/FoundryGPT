@@ -1,0 +1,5 @@
+2026/12/20-15:27:21.448 4aac4 Delete type=3 #1
+2026/12/20-15:37:17.618 3e140 Level-0 table #5: started
+2026/12/20-15:37:17.620 3e140 Level-0 table #5: 901 bytes OK
+2026/12/20-15:37:17.622 3e140 Delete type=0 #3
+2026/12/20-15:37:17.622 3e140 Manual compaction at level-0 from '!journal!fgptLevelLists01' @ 72057594037927935 : 1 .. '!journal.pages!fgptLevelLists01.fgptLevelPage001' @ 0 : 0; will stop at (end)

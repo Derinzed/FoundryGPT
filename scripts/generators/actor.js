@@ -1,15 +1,15 @@
 import { getActorTextField, appendActorNotes } from "../actor-text.js";
 import { getSystemAdapter } from "../adapters/index.js";
-import { parseJsonResponse, SHARED_SLOTS } from "./common.js";
+import { generationFolder, parseJsonResponse, SHARED_SLOTS } from "./common.js";
 
 const MODULE_ID = "FoundryGPT";
 
 export const npcDefinition = {
   lines: [
     "Create a non-player character using these selected details.",
-    "Ancestry: {npcRace}.", "Gender: {npcGender}.", "Age: {npcAge}.", "Class or role: {npcClass}.",
+    "Ancestry: {npcRace}.", "Gender: {npcGender}.", "Age: {npcAge}.", "Class or role: {npcClass}.", "Character level: {npcLevel}.",
     "Background: {npcBackground}.", "Personality: {npcPersonality}.", "Motivation: {npcMotivation}.",
-    "Appearance: {npcAppearance}.", ...SHARED_SLOTS
+    "Appearance: {npcAppearance}.", "Faction: {factionType}.", ...SHARED_SLOTS
   ],
   outputDefaults: {
     textPrompt: "Create an original character with a useful description.",
@@ -18,16 +18,17 @@ export const npcDefinition = {
 };
 
 export const actorGenerator = {
-  prepare(generator) {
+  prepare(generator, _options, selections) {
     if (!game.system?.id || !game.system?.title) throw new Error("The current game system is unavailable.");
     const actorType = generator.output.documentType || (CONFIG.Actor?.documentClass?.TYPES?.includes("npc")
       ? "npc" : CONFIG.Actor?.documentClass?.TYPES?.[0] ?? "character");
     const adapter = getSystemAdapter(game.system.id, actorType);
+    const adapterState = adapter?.prepare?.(selections) ?? {};
     return {
-      actorType, adapter,
+      actorType, adapter, adapterState,
       textInstructions: `Game system: ${game.system.title} (ID: ${game.system.id}, version: ${game.system.version}). ${
         adapter ? adapter.prompt : 'Return only a JSON object with non-empty "name" and "description" strings. Do not generate statistics, equipment, spells, feats, or other game mechanics.'
-      }`,
+      }${adapterState.instructions ? `\n${adapterState.instructions}` : ""}`,
       systemPrompt: "You are a concise Foundry VTT worldbuilding assistant. Create game-ready NPC content for the requested game system and follow the requested JSON format."
     };
   },
@@ -36,7 +37,7 @@ export const actorGenerator = {
     if (!json || typeof json.name !== "string" || !json.name.trim() || typeof json.description !== "string" || !json.description.trim()) {
       throw new Error("NPC generation returned an invalid response: expected JSON with a name and description.");
     }
-    const data = state.adapter ? state.adapter.parse(json) : null;
+    const data = state.adapter ? state.adapter.parse(json, state.adapterState) : null;
     return { name: json.name.trim(), description: json.description.trim(), data };
   },
   async resolve(result, state) {
@@ -46,7 +47,7 @@ export const actorGenerator = {
     const flags = { description };
     if (resolved) Object.assign(flags, { requestedItems: result.data.items.map(item => item.name), missingItems: resolved.missing });
     const actor = await Actor.create({
-      name, type: state.actorType, img: imagePath, prototypeToken: { texture: { src: imagePath } },
+      name, folder: await generationFolder("Actor"), type: state.actorType, img: imagePath, prototypeToken: { texture: { src: imagePath } },
       ...(state.adapter ? { system: state.adapter.actorSystem(result.data) } : {}),
       flags: { FoundryGPT: flags }
     });

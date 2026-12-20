@@ -1,0 +1,13 @@
+SCENE: Nebula Dawn — Starship Research Deck
+
+A top-down tactical map of a near-future research starship’s observation and lab deck at dawn under heavy, diffuse cloud cover filtering weak sunlight through panoramic space-grade windows. The deck features sleek scientific consoles, modular lab stations with holographic interfaces, and soft ambient lighting emitting warm pink and amber tones, creating a romantic, intimate atmosphere. A narrow walkway with transparent floor panels reveals the void of space below, while potted bioluminescent plants add organic warmth to the sterile environment.
+
+Key map elements:  
+- Large semicircular observation window facing a looming solar flare visible on the horizon, its intense plasma arcs threatening ship systems.  
+- Emergency shielding panels and control consoles for solar event mitigation strategically placed along the deck.  
+- Two private seating alcoves with cushioned benches near the windows for quiet conversation.  
+- Research guild insignia subtly integrated into floor patterns and wall lighting.  
+- Overcast cloud-layer effect outside windows diffuses harsh space light, adding soft shadows and muted glow.  
+- Multiple access points: airlock to adjacent lab corridors, maintenance hatch to engineering, and a stairwell leading to lower decks.
+
+Map scale: Detailed location map suitable for tactical encounters involving crew managing the solar event threat, romantic character interactions, and scientific activities within the research guild starship environment.

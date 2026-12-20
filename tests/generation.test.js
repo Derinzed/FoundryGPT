@@ -4,11 +4,37 @@ import { readFileSync } from "node:fs";
 import { FoundryGPTStorage } from "../scripts/storage.js";
 import { FoundryGPTCore } from "../scripts/core.js";
 
+test("generator template nests the list-mode block around the list controls only", () => {
+  const template = readFileSync(new URL("../templates/generator.hbs", import.meta.url), "utf8");
+  const stack = [];
+  let listBlock;
+  for (const match of template.matchAll(/\{\{([#/])(if|unless|each)\b([^}]*)\}\}/g)) {
+    const [, marker, name, argument] = match;
+    if (marker === "#") stack.push({ name, argument: argument.trim(), start: match.index });
+    else {
+      const open = stack.pop();
+      assert.equal(open?.name, name);
+      if (open.name === "unless" && open.argument === "disableLists") {
+        listBlock = [open.start, match.index + match[0].length];
+      }
+    }
+  }
+  assert.equal(stack.length, 0);
+  assert.ok(listBlock);
+  const lists = template.slice(...listBlock);
+  assert.match(lists, /class="foundrygpt-lists"/);
+  assert.match(lists, /\{\{#each listRows\}\}/);
+  assert.doesNotMatch(lists, /name="override"|data-action="generate"/);
+  assert.match(template.slice(listBlock[1]), /name="override"/);
+  assert.match(template.slice(listBlock[1]), /data-action="generate"/);
+});
+
 test("scene generation sends text and image requests using the configured keys", async t => {
   const callbacks = {};
   const module = {};
   let settingsClass;
   let defaultImageModel;
+  let defaultReviewPreparedPrompt;
   let packLoads = 0;
   const dialogs = [];
   const dialogOptions = [];
@@ -16,22 +42,19 @@ test("scene generation sends text and image requests using the configured keys",
   const errors = [];
   const warnings = [];
   const itemPacks = [];
+  const folders = [
+    { id: "scene-folder", name: "FoundryGPT", type: "Scene", folder: null },
+    { id: "nested-actor", name: "FoundryGPT", type: "Actor", folder: { id: "parent" } }
+  ];
+  let itemData;
+  let imageDimensions = { width: 1536, height: 1024 };
   let npcPayload = { name: "NPC", description: "SCENE: A quiet forest", items: [] };
+  const bundledJournals = readFileSync(new URL("../packs/foundrygpt-attributes.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line));
   const pack = {
-    index: [{ _id: "lists" }],
+    index: bundledJournals.map(journal => ({ _id: journal._id })),
     async getIndex() { packLoads += 1; },
-    async getDocument() {
-      return { pages: [{ name: "Lists", text: { content: JSON.stringify({
-        sceneWorld: { theme: "Fantasy", enabled: true, options: ["Default"] },
-        sciWorld: { theme: "Sci-Fi", enabled: true, options: ["Default"] }
-      }) } }] };
-    }
-  };
-  const locationJournal = JSON.parse(readFileSync(new URL("../packs/foundrygpt-location-lists.db", import.meta.url), "utf8"));
-  const locationPack = {
-    index: [{ _id: locationJournal._id }],
-    async getIndex() { packLoads += 1; },
-    async getDocument() { return locationJournal; }
+    async getDocument(id) { return bundledJournals.find(journal => journal._id === id); }
   };
   const settings = {
     lists: { sceneLocationKind: { enabled: true, options: ["Building", "Ship", "Outdoor"] } },
@@ -41,6 +64,7 @@ test("scene generation sends text and image requests using the configured keys",
     actorNotesPath: "",
     contextWeight: 0,
     randomContext: false,
+    reviewPreparedPrompt: false,
     textApiKey: "sk-text",
     textModel: "gpt-4.1-mini",
     imageApiKey: "sk-image",
@@ -53,6 +77,7 @@ test("scene generation sends text and image requests using the configured keys",
       applications: { api: { ApplicationV2: class {
         render() { return this; }
         async _onRender() {}
+        _onClose() {}
       }, HandlebarsApplicationMixin: base => class extends base {},
       DialogV2: { wait: async options => { dialogOptions.push(options); return dialogs.shift(); }, confirm: async () => confirm } } },
       utils: {
@@ -68,14 +93,16 @@ test("scene generation sends text and image requests using the configured keys",
         registerMenu: (_module, _key, options) => { settingsClass = options.type; },
         register: (_module, key, options) => {
           if (key === "imageModel") defaultImageModel = options.default;
+          if (key === "reviewPreparedPrompt") defaultReviewPreparedPrompt = options.default;
         },
         get: (_module, key) => settings[key],
         set: async (_module, key, value) => { settings[key] = value; }
       },
       packs: {
-        get: id => id.endsWith("foundrygpt-location-lists") ? locationPack : pack,
+        get: id => id === "FoundryGPT.foundrygpt-generation-lists" ? pack : undefined,
         *[Symbol.iterator]() { yield* itemPacks; }
       },
+      folders: { find: predicate => folders.find(predicate) },
       journal: { find: () => ({ pages: [] }) },
       user: { isGM: false }
     },
@@ -91,8 +118,18 @@ test("scene generation sends text and image requests using the configured keys",
     },
     Scene: { create: async () => {} },
     Actor: { create: async data => ({ name: data.name, system: {} }) },
-    Item: { create: async () => {} },
+    Item: { create: async data => { itemData = data; } },
     JournalEntry: { create: async () => {} },
+    Folder: { create: async data => {
+      const folder = { ...data, id: `folder-${data.type}`, folder: null };
+      folders.push(folder);
+      return folder;
+    } },
+    Image: class {
+      async decode() {}
+      get naturalWidth() { return imageDimensions.width; }
+      get naturalHeight() { return imageDimensions.height; }
+    },
     Macro: { create: async () => {} },
     canvas: { tokens: { controlled: [] } },
     ui: { notifications: { info() {}, warn: message => warnings.push(message), error: message => errors.push(message) } }
@@ -107,9 +144,19 @@ test("scene generation sends text and image requests using the configured keys",
   t.mock.method(FoundryGPTStorage, "ensureFolders", async () => {});
 
   const requests = [];
+  const preRequests = [];
+  let holdText;
+  let preFailure = false;
   t.mock.method(globalThis, "fetch", async (url, options) => {
     const body = JSON.parse(options.body);
-    requests.push({ url, authorization: options.headers.Authorization, body });
+    const request = { url, authorization: options.headers.Authorization, body };
+    const isPreGeneration = body.messages?.[0]?.content.startsWith("You prepare prompts for Foundry VTT generation.");
+    (isPreGeneration ? preRequests : requests).push(request);
+    if (holdText && url.endsWith("/chat/completions")) await holdText;
+    if (isPreGeneration) {
+      if (preFailure) return Response.json({ error: { message: "Refinement failed" } }, { status: 429 });
+      return Response.json({ choices: [{ message: { content: `Prepared prompt:\n${body.messages[1].content}` } }] });
+    }
     const isNpcPrompt = body.messages?.[1]?.content.includes("Game system:");
     return url.endsWith("/chat/completions")
       ? Response.json({ choices: [{ message: { content: isNpcPrompt ? JSON.stringify(npcPayload) : "SCENE: A quiet forest" } }] })
@@ -119,6 +166,7 @@ test("scene generation sends text and image requests using the configured keys",
   await import("../scripts/foundrygpt.js");
   callbacks.init();
   assert.equal(defaultImageModel, "gpt-image-2.6-sunburst");
+  assert.equal(defaultReviewPreparedPrompt, false);
   await callbacks.ready();
   assert.equal(settings.imageModel, "gpt-image-2.6-sunburst");
   const createdMacros = [];
@@ -145,6 +193,7 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(imageRequest.url, "https://api.openai.com/v1/images/generations");
   assert.equal(imageRequest.authorization, "Bearer sk-text");
   assert.equal(imageRequest.body.model, "gpt-image-2.6-flare");
+  assert.equal(dialogOptions.length, 0);
 
   settings.advancedImage = true;
   await module.api.generate("scene");
@@ -173,10 +222,18 @@ test("scene generation sends text and image requests using the configured keys",
     actorNotesPath: { value: "" },
     contextWeight: { value: "0" },
     randomContext: { checked: false },
-    autoNotetaking: { checked: false }
+    autoNotetaking: { checked: false },
+    reviewPreparedPrompt: { checked: false }
   };
   app.element = { querySelector: selector => fields[selector.match(/^\[name="(.*)"\]$/)?.[1]] };
   await app.saveSettings();
+  assert.equal(settings.reviewPreparedPrompt, false);
+  fields.reviewPreparedPrompt.checked = true;
+  await app.saveSettings();
+  assert.equal((await app._prepareContext()).reviewPreparedPrompt, true);
+  fields.reviewPreparedPrompt.checked = false;
+  await app.saveSettings();
+  assert.equal(settings.reviewPreparedPrompt, false);
   assert.equal(settings.actorDescriptionPath, "system.details.description.value");
   assert.equal((await app._prepareContext()).actorDescriptionPath, "system.details.description.value");
   settings.actorDescriptionPath = "";
@@ -187,7 +244,7 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(savedImageRequest.body.model, "gpt-image-2.6-sunburst");
 
   settings.lists = {
-    sceneLocationKind: { enabled: true, options: ["Building", "Ship", "Outdoor"] },
+    sceneLocationKind: { enabled: true, options: ["Building", "Ship", "Outdoor"], excludeFromAutomatic: true },
     sceneWorld: { enabled: true, options: ["Fantastic world"] },
     sceneLocation: { enabled: true, options: ["Cavern", "Ruins"], disabledOptions: ["Ruins"] },
     npcRace: { enabled: true, options: ["Elven character"] },
@@ -195,6 +252,56 @@ test("scene generation sends text and image requests using the configured keys",
     sciTech: { enabled: true, options: ["Robotics"] },
     sciWorld: { enabled: false, theme: "Sci-Fi", options: ["Cyberpunk"] }
   };
+  settings.reviewPreparedPrompt = true;
+  const originalEscape = globals.foundry.utils.escapeHTML;
+  globals.foundry.utils.escapeHTML = value => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  for (const type of ["scene", "npc", "item", "quest"]) {
+    dialogs.push("Edited prompt for the final generation");
+    await module.api.generate(type, "Discarded </textarea> original");
+    const dialog = dialogOptions.at(-1);
+    assert.match(dialog.content, /Original generation inputs:/);
+    assert.match(dialog.content, /&lt;\/textarea&gt;/);
+    assert.doesNotMatch(dialog.content, /Discarded <\/textarea>/);
+    assert.equal(dialog.buttons[0].callback(null, { form: { elements: { preparedPrompt: { value: "Edited" } } } }), "Edited");
+    const [text, image] = requests.splice(0);
+    assert.match(text.body.messages[1].content, /Edited prompt for the final generation/);
+    assert.match(image.body.prompt, /Edited prompt for the final generation/);
+    assert.doesNotMatch(text.body.messages[1].content, /Discarded|Original generation inputs:/);
+    assert.doesNotMatch(image.body.prompt, /Discarded|Original generation inputs:/);
+  }
+  globals.foundry.utils.escapeHTML = originalEscape;
+  dialogs.push(null);
+  assert.equal(await module.api.generate("scene", "Canceled"), null);
+  assert.equal(requests.length, 0);
+  dialogs.push("   ");
+  await assert.rejects(() => module.api.generate("scene"), /prepared prompt cannot be empty/);
+  assert.equal(requests.length, 0);
+  settings.reviewPreparedPrompt = false;
+  preRequests.length = 0;
+  for (const type of ["scene", "npc", "item", "quest"]) {
+    await module.api.generate(type, "A distinctive user request", {}, { disableLists: true });
+    const pre = preRequests.shift();
+    const [text, image] = requests.splice(0);
+    assert.match(pre.body.messages[1].content, /User override: A distinctive user request/);
+    assert.doesNotMatch(pre.body.messages[1].content, /Fantastic world|Cavern|Elven character|Magic sword|Robotics/);
+    assert.match(text.body.messages[1].content, /Prepared prompt:/);
+    assert.match(image.body.prompt, /Prepared prompt:/);
+    assert.doesNotMatch(text.body.messages[1].content, /Fantastic world|Cavern|Elven character|Magic sword|Robotics/);
+  }
+  for (const request of ["a map of an oceanic world", "a city map with canals"]) {
+    await module.api.generate("scene", request, {}, { disableLists: true });
+    const pre = preRequests.shift();
+    const [text, image] = requests.splice(0);
+    for (const prompt of [pre.body.messages[1].content, text.body.messages[1].content, image.body.prompt]) {
+      assert.ok(prompt.includes(request));
+      assert.doesNotMatch(prompt, /location-scale|battlemap|Scene scale:|Location category:/i);
+    }
+  }
+  preFailure = true;
+  await assert.rejects(() => module.api.generate("item", "Failure test"), /Pre-generation prompt preparation failed:.*Refinement failed/);
+  assert.equal(requests.length, 0);
+  preFailure = false;
+  preRequests.length = 0;
   for (const [scale, mapType] of [
     ["world", /world map/],
     ["region", /regional map/],
@@ -205,14 +312,15 @@ test("scene generation sends text and image requests using the configured keys",
     const [text, image] = requests.splice(0);
     assert.match(text.body.messages[1].content, new RegExp(`${scale}-scale TTRPG map`));
     assert.match(text.body.messages[1].content, /Setting genre: Fantastic world/);
-    if (scale === "location") assert.match(text.body.messages[1].content, /Surrounding setting: Cavern/);
+    if (scale === "location") assert.match(text.body.messages[1].content, /Location type: Cavern/);
     assert.match(text.body.messages[1].content, /Technology: Robotics/);
     assert.doesNotMatch(text.body.messages[1].content, /Elven character|Magic sword|Cyberpunk|Ruins/);
     assert.match(image.body.prompt, new RegExp(`${scale}-scale TTRPG map`));
+    assert.equal(image.body.size, "auto");
     assert.match(image.body.prompt, mapType);
     assert.match(image.body.prompt, /straight-down, overhead map view/);
     assert.match(image.body.prompt, /Setting genre: Fantastic world/);
-    if (scale === "location") assert.match(image.body.prompt, /Surrounding setting: Cavern/);
+    if (scale === "location") assert.match(image.body.prompt, /Location type: Cavern/);
     assert.doesNotMatch(image.body.prompt, /Cyberpunk|Ruins/);
   }
   const sceneDefinition = structuredClone(settings.generators.scene);
@@ -228,6 +336,23 @@ test("scene generation sends text and image requests using the configured keys",
   assert.match(customImage.body.prompt, /Custom image of city: A quiet forest/);
   assert.equal(customScene.padding, 0.1);
   assert.equal(customScene.grid.type, 0);
+  assert.equal(customScene.folder, "scene-folder");
+  assert.equal(customScene.width, 1536);
+  assert.equal(customScene.height, 1024);
+  settings.generators.scene.preGenerationPrompt = "Custom refinement for {sceneScaleDetail}: {selectedPrompt}";
+  preRequests.length = 0;
+  await module.api.generate("scene", "Floating gardens", { sceneScale: "city" });
+  assert.match(preRequests[0].body.messages[1].content, /Custom refinement for a floating city map/);
+  assert.match(preRequests[0].body.messages[1].content, /User override: Floating gardens/);
+  assert.match(requests.splice(0)[0].body.messages[1].content, /Prepared prompt:.*Custom refinement/s);
+  imageDimensions = { width: 1024, height: 1536 };
+  await module.api.generate("scene", "portrait map", { sceneScale: "city" });
+  const [, portraitImage] = requests.splice(0);
+  assert.equal(portraitImage.body.size, "auto");
+  assert.match(portraitImage.body.prompt, /User request: portrait map/);
+  assert.equal(customScene.width, 1024);
+  assert.equal(customScene.height, 1536);
+  imageDimensions = { width: 1536, height: 1024 };
   settings.generators.scene = sceneDefinition;
   await assert.rejects(() => module.api.generate("scene", "", { sceneScale: "planetary" }), /Invalid choice for "Scene scale"/);
   assert.equal(requests.length, 0);
@@ -239,28 +364,34 @@ test("scene generation sends text and image requests using the configured keys",
   assert.doesNotMatch(text.body.messages[0].content, /system-neutral/);
   assert.match(text.body.messages[1].content, /Game system: Test System \(ID: test-system, version: 2\.0\)/);
   assert.match(text.body.messages[1].content, /Do not generate statistics, equipment, spells, feats/);
-  assert.doesNotMatch(text.body.messages[1].content, /Fantastic world|Magic sword/);
+  assert.match(text.body.messages[1].content, /Setting genre: Fantastic world/);
+  assert.doesNotMatch(text.body.messages[1].content, /Magic sword/);
   assert.match(image.body.prompt, /character portrait of the NPC/);
   assert.match(image.body.prompt, /Ancestry: Elven character/);
 
   await module.api.generate("item");
+  assert.equal(itemData.folder, "folder-Item");
   [text, image] = requests.splice(0);
+  assert.equal(image.body.size, "1024x1024");
   assert.match(text.body.messages[1].content, /Item type: Magic sword/);
-  assert.doesNotMatch(text.body.messages[1].content, /Fantastic world|Elven character/);
+  assert.match(text.body.messages[1].content, /Setting genre: Fantastic world/);
+  assert.doesNotMatch(text.body.messages[1].content, /Elven character/);
   assert.match(image.body.prompt, /image of the item/);
   assert.match(image.body.prompt, /Item type: Magic sword/);
 
   const generator = module.api.openGenerator("scene");
   const sceneContext = await generator._prepareContext();
   assert.equal(sceneContext.isScene, true);
-  assert.deepEqual(sceneContext.listRows.map(row => row.key), ["sceneWorld", "sceneLocation", "sciTech", "sceneLocationKind"]);
-  assert.deepEqual(sceneContext.listRows.map(row => row.label), ["Setting Genre", "Surrounding Setting", "Technology", "Scene Location Kind"]);
+  assert.deepEqual(sceneContext.listRows.map(row => row.key), ["sceneLocation", "sceneWorld", "sciTech"]);
+  assert.deepEqual(sceneContext.listRows.map(row => row.label), ["Surrounding Setting", "Setting Genre", "Technology"]);
   settings.lists.sciTech.enabled = false;
-  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneWorld", "sceneLocation", "sceneLocationKind"]);
+  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneLocation", "sceneWorld"]);
   const handlers = {};
   const optionHandlers = {};
+  const generationStatus = {};
   generator.element = {
     querySelector(selector) {
+      if (selector === "[data-generation-status]") return generationStatus;
       if (selector === '[name="override"]') return { value: "" };
       if (selector === '[name="sceneScale"]') return { value: "city" };
       return { addEventListener: (_event, handler) => { handlers[selector] = handler; } };
@@ -270,9 +401,46 @@ test("scene generation sends text and image requests using the configured keys",
     }] : []
   };
   await generator._onRender({}, {});
+  const cachedLists = structuredClone(settings.lists);
+  await handlers['[name="disableLists"]']({ currentTarget: { checked: true } });
+  assert.equal((await generator._prepareContext()).disableLists, true);
+  assert.deepEqual((await generator._prepareContext()).listRows, []);
+  assert.deepEqual((await generator._prepareContext()).generatorOptions, []);
+  await handlers['[name="disableLists"]']({ currentTarget: { checked: false } });
+  assert.deepEqual(settings.lists, cachedLists);
   await optionHandlers.sceneScale({ currentTarget: { dataset: { generatorOption: "sceneScale" }, value: "city" } });
   await handlers['[data-action="generate"]']();
   assert.match(requests.splice(0)[1].body.prompt, /city-scale TTRPG map/);
+  let releaseText;
+  holdText = new Promise(resolve => { releaseText = resolve; });
+  const firstGeneration = handlers['[data-action="generate"]']();
+  const secondGeneration = handlers['[data-action="generate"]']();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(generationStatus.hidden, false);
+  assert.equal(generationStatus.textContent, "Generating 2 requests...");
+  assert.equal((await generator._prepareContext()).activeGenerations, 2);
+  await generator._onRender({}, {});
+  assert.equal(generationStatus.textContent, "Generating 2 requests...");
+  const secondWindow = module.api.openGenerator("npc");
+  const secondStatus = {};
+  secondWindow.element = {
+    querySelector: selector => selector === "[data-generation-status]" ? secondStatus : null,
+    querySelectorAll: () => []
+  };
+  await secondWindow._onRender({}, {});
+  assert.equal(secondStatus.hidden, false);
+  assert.equal(secondStatus.textContent, "Generating 2 requests...");
+  await optionHandlers.sceneScale({ currentTarget: { dataset: { generatorOption: "sceneScale" }, value: "world" } });
+  releaseText();
+  await Promise.all([firstGeneration, secondGeneration]);
+  holdText = null;
+  assert.equal(generationStatus.hidden, true);
+  assert.equal(secondStatus.hidden, true);
+  secondWindow._onClose({});
+  assert.equal((await generator._prepareContext()).activeGenerations, 0);
+  requests.splice(0);
+  await assert.rejects(() => module.api.generate("unknown"), /Unknown generator/);
+  assert.equal(generationStatus.hidden, true);
 
   settings.lists = {
     sceneWorld: {
@@ -286,6 +454,63 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(settings.lists.sceneWorld.options[0].enabled, true);
   assert.deepEqual(settings.lists.sceneWorld.disabledOptions, []);
 
+  settings.lists = {
+    customList: { enabled: true, options: [
+      { value: "Fantasy", theme: "Fantasy" }, { value: "Science", theme: "Sci-Fi" }
+    ], disabledOptions: ["Science"] }
+  };
+  settings.themeStates = { Fantasy: true, "Sci-Fi": false };
+  const themedRow = (await generator._prepareContext()).listRows.find(row => row.key === "customList");
+  assert.deepEqual(themedRow.options.map(option => option.index), [0]);
+  generator.element.querySelectorAll = () => [{ checked: false, dataset: { optionIndex: "0" } }];
+  await generator.applyOptionSelections();
+  assert.deepEqual(settings.lists.customList.disabledOptions.sort(), ["Fantasy", "Science"]);
+
+  settings.lists.customList = { enabled: true, options: [
+    { value: "Hidden theme", theme: "Fantasy" },
+    { value: "Hidden category", theme: "Sci-Fi", when: { locationKind: "Building" } },
+    { value: "Visible ship", theme: "Sci-Fi", when: { locationKind: "Ship" } }
+  ], disabledOptions: ["Hidden theme", "Hidden category"] };
+  settings.themeStates = { Fantasy: false, "Sci-Fi": true };
+  generator.optionValues = { sceneScale: "location", locationKind: "Ship" };
+  const conditionalRow = (await generator._prepareContext()).listRows.find(row => row.key === "customList");
+  assert.deepEqual(conditionalRow.options.map(option => option.index), [2]);
+  generator.element.querySelectorAll = () => [{ checked: false, dataset: { optionIndex: "2" } }];
+  await generator.applyOptionSelections();
+  assert.deepEqual(settings.lists.customList.disabledOptions.sort(), ["Hidden category", "Hidden theme", "Visible ship"]);
+  generator.optionValues.sceneScale = "world";
+  const worldRow = (await generator._prepareContext()).listRows.find(row => row.key === "customList");
+  assert.deepEqual(worldRow.options.map(option => option.value), ["Hidden category", "Visible ship"]);
+  assert.equal(generator.optionValues.locationKind, "Ship");
+
+  const savedSceneGenerator = settings.generators.scene;
+  settings.generators.scene = {
+    ...savedSceneGenerator,
+    lists: [],
+    options: [
+      { id: "kind", label: "Kind", choices: ["Building", "Ship"] },
+      { id: "place", label: "Place", sourceList: "customList" }
+    ]
+  };
+  settings.lists.customList = { enabled: true, options: [
+    { value: "Tavern", when: { kind: "Building" } },
+    { value: "Frigate", when: { kind: "Ship" } }
+  ] };
+  generator.optionValues = { kind: "Ship", place: "Frigate" };
+  const sourceContext = await generator._prepareContext();
+  assert.deepEqual(sourceContext.generatorOptions[1].choices.map(choice => choice.value), ["Frigate"]);
+  assert.deepEqual(sourceContext.listRows.find(row => row.key === "customList").options.map(option => option.index), [1]);
+  await assert.rejects(() => module.api.generate("scene", "", { kind: "Ship", place: "Tavern" }), /Invalid choice for "Place"/);
+  await module.api.generate("scene", "", { kind: "Ship", place: "Frigate" });
+  assert.match(requests.splice(0)[0].body.messages[1].content, /Place: Frigate/);
+  generator.disableLists = true;
+  assert.deepEqual((await generator._prepareContext()).generatorOptions.map(option => option.id), ["kind"]);
+  await module.api.generate("scene", "Freeform", {}, { disableLists: true });
+  assert.doesNotMatch(requests.splice(0)[0].body.messages[1].content, /Tavern|Frigate|Place:/);
+  generator.disableLists = false;
+  settings.generators.scene = savedSceneGenerator;
+
+  settings.themeStates = { Fantasy: true, "Sci-Fi": false };
   settings.lists = {
     sceneWorld: { theme: "Fantasy", enabled: true, options: ["Custom"] },
     sceneTerrain: { theme: "Fantasy", enabled: false, options: ["Forest"] },
@@ -304,7 +529,7 @@ test("scene generation sends text and image requests using the configured keys",
   await app.saveSettings();
   assert.equal(settings.lists.sciWorld.enabled, true);
   assert.equal(settings.lists.sciTech.enabled, true);
-  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneWorld", "sciWorld", "sciTech"]);
+  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneWorld", "sciTech", "sciWorld"]);
 
   fields.lists.value = JSON.stringify(settings.lists);
   fields["theme_Sci-Fi"].checked = false;
@@ -343,9 +568,9 @@ test("scene generation sends text and image requests using the configured keys",
   multiThemePrompt = requests.splice(0)[0].body.messages[1].content;
   assert.doesNotMatch(multiThemePrompt, /Shared mood|Sci-fi only|Fantasy only/);
 
-  settings.lists.sceneLocationKind = { themes: ["Fantasy", "Sci-Fi"], enabled: true, options: ["Building"] };
-  await assert.rejects(() => module.api.generate("scene", "", { sceneScale: "location" }), /No enabled choices/);
-  assert.equal(requests.length, 0);
+  settings.lists.sceneLocationKind = { themes: ["Fantasy", "Sci-Fi"], enabled: true, options: ["Building"], excludeFromAutomatic: true };
+  await module.api.generate("scene", "", { sceneScale: "location" });
+  requests.splice(0);
 
   fields.lists.value = JSON.stringify(settings.lists);
   fields.theme_Fantasy.checked = true;
@@ -354,7 +579,7 @@ test("scene generation sends text and image requests using the configured keys",
   assert.deepEqual((await app._prepareContext()).themes, [
     { name: "Fantasy", enabled: true }, { name: "Sci-Fi", enabled: false }
   ]);
-  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneWorld", "sceneMood"]);
+  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneMood", "sceneWorld"]);
   settings.lists = oldLists;
   settings.themeStates = { Fantasy: true, "Sci-Fi": false };
   fields.theme_Fantasy.checked = true;
@@ -372,7 +597,7 @@ test("scene generation sends text and image requests using the configured keys",
 
   settings.contextWeight = 50;
   settings.randomContext = true;
-  settings.lists.sceneLocationKind = { enabled: true, options: ["Building", "Ship", "Outdoor"] };
+  settings.lists.sceneLocationKind = { enabled: true, options: ["Building", "Ship", "Outdoor"], excludeFromAutomatic: true };
   globals.game.actors = Object.assign([{ name: "Reference Actor" }], { size: 1 });
   globals.game.items = Object.assign([{ name: "Reference Item" }], { size: 1 });
   globals.game.scenes = Object.assign([{ name: "Reference Scene" }], { size: 1 });
@@ -399,13 +624,16 @@ test("scene generation sends text and image requests using the configured keys",
   settings.contextWeight = 0;
   settings.randomContext = false;
   settings.lists = {
-    sceneLocationKind: { enabled: true, options: ["Building", "Ship", "Outdoor"] },
-    sceneShipType: { enabled: true, options: ["Galley", "Frigate"], disabledOptions: ["Frigate"] }
+    sceneLocation: { enabled: true, options: [
+      { value: "Galley", when: { locationKind: "Ship" } },
+      { value: "Frigate", when: { locationKind: "Ship" } },
+      { value: "Tavern", when: { locationKind: "Building" } }
+    ], disabledOptions: ["Frigate"] }
   };
   generator.optionValues = { sceneScale: "location", locationKind: "Ship" };
-  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key).sort(), ["sceneLocationKind", "sceneShipType"]);
+  assert.deepEqual((await generator._prepareContext()).listRows[0].options.map(option => option.value), ["Galley", "Frigate"]);
   generator.optionValues.locationKind = "Building";
-  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneLocationKind"]);
+  assert.deepEqual((await generator._prepareContext()).listRows[0].options.map(option => option.value), ["Tavern"]);
   generator.optionValues.locationKind = "Ship";
   const generatorHandlers = {};
   generator.element = {
@@ -413,7 +641,7 @@ test("scene generation sends text and image requests using the configured keys",
       if (selector === '[name="override"]') return { value: "Extra detail" };
       return { addEventListener: (_event, handler) => { generatorHandlers[selector] = handler; } };
     },
-    querySelectorAll: selector => selector === '[data-list-key="sceneShipType"]'
+    querySelectorAll: selector => selector === '[data-list-key="sceneLocation"]'
       ? [{ checked: true, dataset: { optionIndex: "0" } }, { checked: false, dataset: { optionIndex: "1" } }]
       : []
   };
@@ -421,14 +649,22 @@ test("scene generation sends text and image requests using the configured keys",
   dialogs.push("Ships");
   await generatorHandlers['[data-action="save-template"]']();
   assert.deepEqual(settings.templates.Ships.options, { sceneScale: "location", locationKind: "Ship" });
-  assert.deepEqual(settings.templates.Ships.selections.sceneShipType, ["Frigate"]);
+  assert.deepEqual(settings.templates.Ships.selections.sceneLocation, ["Frigate"]);
   assert.equal(settings.templates.Ships.override, "Extra detail");
-  settings.lists.sceneShipType.disabledOptions = [];
+  settings.lists.sceneLocation.disabledOptions = [];
   generator.optionValues = { sceneScale: "world" };
   await generatorHandlers['[name="template"]']({ currentTarget: { value: "Ships" } });
-  assert.deepEqual(settings.lists.sceneShipType.disabledOptions, ["Frigate"]);
+  assert.deepEqual(settings.lists.sceneLocation.disabledOptions, ["Frigate"]);
   assert.equal(generator.optionValues.locationKind, "Ship");
   assert.equal(generator.override, "Extra detail");
+  await generatorHandlers['[name="disableLists"]']({ currentTarget: { checked: true } });
+  dialogs.push("Freeform");
+  await generatorHandlers['[data-action="save-template"]']();
+  assert.equal(settings.templates.Freeform.disableLists, true);
+  await generatorHandlers['[name="disableLists"]']({ currentTarget: { checked: false } });
+  await generatorHandlers['[name="template"]']({ currentTarget: { value: "Freeform" } });
+  assert.equal(generator.disableLists, true);
+  generator.disableLists = false;
   assert.deepEqual((await module.api.openGenerator("npc")._prepareContext()).templates, []);
   await assert.rejects(() => { dialogs.push("__proto__"); return module.api.saveTemplate("", {}); }, /valid template name/);
 
@@ -437,6 +673,7 @@ test("scene generation sends text and image requests using the configured keys",
     generatorId: { value: "lore" }, generatorLabel: { value: "Lore" },
     generatorPrompt: { value: "Create a legend." }, generatorOptions: { value: "[]" },
     generatorLists: { value: "[]" }, generatorOutput: { value: "journal" },
+    generatorPreGenerationPrompt: { value: "Prepare a myth with these inputs." },
     generatorTextPrompt: { value: "Return JSON with title and description fields." },
     generatorImagePrompt: { value: "Create an illustration. {description}" },
     generatorSceneScales: { value: "{}" }, generatorOutputRules: { value: '{"pageName":"Legends"}' },
@@ -459,8 +696,22 @@ test("scene generation sends text and image requests using the configured keys",
   await app._onRender({}, {});
   await settingHandlers['[data-action="save-generator"]']();
   assert.equal(settings.generators.lore.output.type, "journal");
+  assert.equal(settings.generators.lore.preGenerationPrompt, "Prepare a myth with these inputs.");
   assert.equal(settings.generators.lore.imagePrompt, "Create an illustration. {description}");
   assert.equal(app.settingsDraft.fields.textApiKey.value, "unsaved-key");
+  settings.generators.scene.label = "My customized scene";
+  confirm = false;
+  await settingHandlers['[data-action="adopt-generators"]']();
+  assert.equal(settings.generators.scene.label, "My customized scene");
+  confirm = true;
+  await settingHandlers['[data-action="adopt-generators"]']();
+  assert.equal(settings.generators.scene.label, "Scene");
+  assert.equal(settings.generators.lore.label, "Lore");
+  assert.equal(settings.builtInGeneratorBackups.at(-1).scene.label, "My customized scene");
+  await settingHandlers['[data-action="restore-generators"]']();
+  assert.equal(settings.generators.scene.label, "My customized scene");
+  assert.equal(settings.generators.lore.label, "Lore");
+  assert.equal(settings.builtInGeneratorBackups.length, 0);
   editorFields.textApiKey.value = "reset";
   await app._onRender({}, {});
   assert.equal(editorFields.textApiKey.value, "unsaved-key");
@@ -468,30 +719,43 @@ test("scene generation sends text and image requests using the configured keys",
   let createdJournal;
   globals.JournalEntry.create = async data => { createdJournal = data; return data; };
   await module.api.generate("lore");
+  assert.match(preRequests.at(-1).body.messages[1].content, /Prepare a myth with these inputs/);
   const [, loreImage] = requests.splice(0);
   assert.match(loreImage.body.prompt, /Create an illustration/);
+  assert.match(loreImage.body.prompt, /Prepared prompt:/);
   assert.equal(createdJournal.pages[0].name, "Legends");
+  assert.equal(createdJournal.folder, "folder-JournalEntry");
 
+  settings.lists.sceneShipType = { enabled: true, options: ["Custom legacy ship"] };
+  editorFields.lists.value = JSON.stringify(settings.lists);
+  await settingHandlers['[data-action="import-lists"]']();
+  assert.equal(packLoads, 1);
+  assert.ok(settings.lists.sceneLocation.options.some(option => option.value === "Merchant ship"));
+  assert.deepEqual(settings.lists.sceneShipType.options, ["Custom legacy ship"]);
+  assert.equal(settings.lists.sceneShipType.excludeFromAutomatic, true);
+  assert.deepEqual(settings.lists.npcLevel.options, Array.from({ length: 20 }, (_, i) => String(i + 1)));
+  editorFields.listSource.value = "character-levels";
+  settings.lists.sceneLocation.options = ["Custom ship"];
   editorFields.lists.value = JSON.stringify(settings.lists);
   await settingHandlers['[data-action="import-lists"]']();
   assert.equal(packLoads, 2);
-  assert.deepEqual(settings.lists.sceneLocationKind.options, ["Building", "Ship", "Outdoor"]);
-  assert.ok(settings.lists.sceneShipType.options.includes("Merchant ship"));
-  settings.lists.sceneShipType.options = ["Custom ship"];
+  assert.deepEqual(settings.lists.sceneLocation.options, ["Custom ship"]);
+  editorFields.listSource.value = "compendiums";
+  settings.lists.sceneLocation.options = ["Custom ship"];
   editorFields.lists.value = JSON.stringify(settings.lists);
   confirm = false;
   await settingHandlers['[data-action="import-lists"]']();
-  assert.deepEqual(settings.lists.sceneShipType.options, ["Custom ship"]);
+  assert.deepEqual(settings.lists.sceneLocation.options, ["Custom ship"]);
   confirm = true;
   const worldJournal = { pages: [{ name: "Custom lists", text: { content: JSON.stringify({
-    sceneShipType: { enabled: true, options: ["World ship"] },
+    sceneLocation: { enabled: true, options: ["World ship"] },
     sceneMood: { themes: ["Fantasy", "Sci-Fi"], enabled: true, options: ["Imported shared mood"] }
   }) } }] };
   globals.game.journal.get = () => worldJournal;
   editorFields.listSource.value = "world-journal";
   editorFields.lists.value = JSON.stringify(settings.lists);
   await settingHandlers['[data-action="import-lists"]']();
-  assert.deepEqual(settings.lists.sceneShipType.options, ["World ship"]);
+  assert.deepEqual(settings.lists.sceneLocation.options, ["World ship"]);
   const savedThemeStates = settings.themeStates;
   settings.themeStates = { Fantasy: false, "Sci-Fi": false };
   generator.optionValues.sceneScale = "city";
@@ -513,6 +777,8 @@ test("scene generation sends text and image requests using the configured keys",
   await module.api.generate("npc");
   requests.splice(0);
   assert.equal(actorData.img, "image.png");
+  assert.equal(actorData.folder, "folder-Actor");
+  assert.equal(folders.filter(folder => folder.type === "Actor" && !folder.folder).length, 1);
   assert.equal(actorData.prototypeToken.texture.src, "image.png");
   assert.match(actorData.flags.FoundryGPT.description, /quiet forest/);
   assert.equal(actor.system.details.description.value, "<p>SCENE: A quiet forest</p>");
@@ -543,6 +809,7 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(actor.system.notes.value, "<p>Existing notes</p><p>SCENE: A quiet forest</p>");
 
   globals.game.system = { id: "pf2e", title: "Pathfinder Second Edition", version: "7.9.1" };
+  settings.lists.npcLevel.disabledOptions = settings.lists.npcLevel.options.filter(value => value !== "2");
   npcPayload = {
     name: "NPC", description: "An explorer", items: [], spellcasting: null,
     stats: {
@@ -554,6 +821,7 @@ test("scene generation sends text and image requests using the configured keys",
   await module.api.generate("npc");
   const [pf2eRequest] = requests.splice(0);
   assert.match(pf2eRequest.body.messages[1].content, /Create a Pathfinder 2e NPC/);
+  assert.match(pf2eRequest.body.messages[1].content, /selected character level is 2/);
   assert.equal(actorData.system.details.level.value, 2);
   assert.equal(actorData.system.attributes.hp.max, 35);
   assert.deepEqual(actorData.system.skills.athletics, { base: 9 });

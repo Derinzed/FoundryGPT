@@ -1,4 +1,5 @@
 import { PROMPT_TEMPLATES, defaultGenerators, withOutputDefaults } from "./generators/defaults.js";
+import { DEFAULT_LISTS } from "./list-defaults.js";
 
 const LIST_LABELS = {
   sceneWorld: "Setting Genre",
@@ -13,6 +14,7 @@ const LIST_LABELS = {
   npcGender: "Gender",
   npcAge: "Age",
   npcClass: "Class or Role",
+  npcLevel: "Character Level",
   npcBackground: "Background",
   npcPersonality: "Personality",
   npcMotivation: "Motivation",
@@ -50,7 +52,7 @@ export class FoundryGPTCore {
     if (!/^[a-z][a-z0-9_-]*$/.test(id) || ["__proto__", "constructor", "prototype"].includes(id)) throw new Error("Generator IDs must start with a lowercase letter and contain only lowercase letters, numbers, underscores, or hyphens.");
     if (!generator || typeof generator !== "object" || typeof generator.label !== "string" || !generator.label.trim() || typeof generator.basePrompt !== "string" || !generator.basePrompt.trim()) throw new Error(`Generator "${id}" needs a label and basePrompt.`);
     if (!["scene", "actor", "item", "journal"].includes(generator.output?.type)) throw new Error(`Generator "${id}" must create a scene, actor, item, or journal.`);
-    for (const key of ["textPrompt", "imagePrompt"]) {
+    for (const key of ["preGenerationPrompt", "textPrompt", "imagePrompt"]) {
       if (generator[key] !== undefined && (typeof generator[key] !== "string" || !generator[key].trim())) throw new Error(`Generator "${id}" needs a non-empty ${key}.`);
     }
     if (generator.output.sceneScales !== undefined && (!generator.output.sceneScales || typeof generator.output.sceneScales !== "object"
@@ -98,12 +100,18 @@ export class FoundryGPTCore {
     return !when || Object.entries(when).every(([key, value]) => options[key] === value);
   }
 
-  static optionChoices(option, lists) {
+  static listOptionConditionMatches(option, options) {
+    return !option || typeof option !== "object" || !option.when || Object.entries(option.when).every(([key, value]) =>
+      !Object.hasOwn(options, key) || options[key] === value);
+  }
+
+  static optionChoices(option, lists, options = {}) {
     if (!option.sourceList) return option.choices;
     const list = lists[option.sourceList];
     if (!list?.enabled) return [];
     const disabled = new Set(list.disabledOptions ?? []);
-    return (list.options ?? []).filter(value => typeof value === "string" ? !disabled.has(value) : value.enabled !== false && !disabled.has(value.value))
+    return (list.options ?? []).filter(value => this.listOptionConditionMatches(value, options))
+      .filter(value => typeof value === "string" ? !disabled.has(value) : value.enabled !== false && !disabled.has(value.value))
       .map(value => typeof value === "string" ? value : value.value).filter(value => typeof value === "string" && value.trim());
   }
 
@@ -111,19 +119,28 @@ export class FoundryGPTCore {
     const bound = new Set(generator.lists.map(binding => binding.key));
     const result = {};
     for (const binding of generator.lists) {
-      if (this.conditionMatches(binding.when, options) && lists[binding.key]) result[binding.key] = lists[binding.key];
+      if (this.conditionMatches(binding.when, options) && lists[binding.key]) {
+        result[binding.key] = this.filterListOptions(lists[binding.key], option => this.listOptionConditionMatches(option, options));
+      }
     }
     if (generator.includeOtherLists) {
       for (const [key, list] of Object.entries(this.listsForType(id, lists))) {
-        if (!bound.has(key) && !generator.options.some(option => option.sourceList === key)) result[key] = list;
+        if (!bound.has(key) && !generator.options.some(option => option.sourceList === key)) {
+          result[key] = this.filterListOptions(list, option => this.listOptionConditionMatches(option, options));
+        }
       }
     }
     return result;
   }
 
   static buildGeneratorPrompt(id, generator, lists, options, override = "", rng = Math.random) {
+    return this.buildGeneratorPromptData(id, generator, lists, options, override, rng).prompt;
+  }
+
+  static buildGeneratorPromptData(id, generator, lists, options, override = "", rng = Math.random) {
     const available = this.generatorLists(id, generator, lists, options);
     const lines = [generator.basePrompt];
+    const selections = {};
     for (const option of generator.options) {
       if (this.conditionMatches(option.when, options) && options[option.id]) lines.push(`${option.label}: ${options[option.id]}.`);
     }
@@ -132,54 +149,25 @@ export class FoundryGPTCore {
       if (!available[binding.key]) continue;
       used.add(binding.key);
       const choice = this.chooseOption(available[binding.key], rng);
-      if (choice) lines.push(binding.prompt.replace(`{${binding.key}}`, () => choice));
+      if (choice) {
+        selections[binding.key] = choice;
+        lines.push(binding.prompt.replace(`{${binding.key}}`, () => choice));
+      }
     }
     for (const [key, list] of Object.entries(available)) {
       if (used.has(key)) continue;
       const choice = this.chooseOption(list, rng);
-      if (choice) lines.push(`${this.listLabel(key, list)}: ${choice}.`);
+      if (choice) {
+        selections[key] = choice;
+        lines.push(`${this.listLabel(key, list)}: ${choice}.`);
+      }
     }
     if (override?.trim()) lines.push(`User override: ${override.trim()}`);
-    return lines.join("\n");
+    return { prompt: lines.join("\n"), selections };
   }
 
   static defaultLists() {
-    return {
-      sceneWorld: { theme: "Fantasy", enabled: true, options: ["High fantasy", "Dark fantasy", "Sword and sorcery", "Folk fantasy", "Heroic fantasy", "Low fantasy"] },
-      sceneRegion: { theme: "Fantasy", enabled: true, options: ["Mountain", "Coast", "Forest", "Desert", "Wetlands", "Plains", "Tundra", "Island"] },
-      sceneLocation: { theme: "Fantasy", enabled: true, options: ["Settlement", "Wilderness", "Dungeon", "Temple", "Ruins", "Road", "Crossroads", "Cavern"] },
-      sceneSettlement: { theme: "Fantasy", enabled: true, options: ["Village", "City", "Fortress", "Ancient ruin", "Monastery", "Nomad camp", "Trading post", "Castle"] },
-      sceneTerrain: { theme: "Fantasy", enabled: true, options: ["Rocky", "Wooded", "Frozen", "Marshy", "River valley", "Volcanic", "Coastal", "Cultivated"] },
-      sceneTime: { theme: "Fantasy", enabled: true, options: ["Dawn", "Morning", "Midday", "Sunset", "Night", "Moonlit", "Storm-lit"] },
-      sceneWeather: { theme: "Fantasy", enabled: true, options: ["Clear", "Overcast", "Rain", "Fog", "Snow", "Thunderstorm", "Windy", "Eerie calm"] },
-      sceneMood: { theme: "Fantasy", enabled: true, options: ["Peaceful", "Tense", "Mysterious", "Ominous", "Celebratory", "Melancholy", "Triumphant"] },
-      npcRace: { theme: "Fantasy", enabled: true, options: ["Human", "Elf", "Dwarf", "Halfling", "Orc", "Tiefling", "Gnome", "Half-orc", "Goblin", "Dragonborn"] },
-      npcGender: { theme: "Fantasy", enabled: true, options: ["Woman", "Man", "Nonbinary"] },
-      npcAge: { theme: "Fantasy", enabled: true, options: ["Child", "Young adult", "Adult", "Middle-aged", "Older adult", "Ancient"] },
-      npcClass: { theme: "Fantasy", enabled: true, options: ["Warrior", "Mage", "Rogue", "Cleric", "Ranger", "Artificer", "Druid", "Bard", "Paladin", "Monk"] },
-      npcBackground: { theme: "Fantasy", enabled: true, options: ["Acolyte", "Noble", "Soldier", "Merchant", "Scholar", "Outlander", "Artisan", "Criminal", "Hermit", "Entertainer"] },
-      npcPersonality: { theme: "Fantasy", enabled: true, options: ["Brave", "Cautious", "Cheerful", "Suspicious", "Ambitious", "Compassionate", "Grim", "Eccentric", "Patient", "Impulsive"] },
-      npcMotivation: { theme: "Fantasy", enabled: true, options: ["Protect family", "Gain knowledge", "Seek redemption", "Accumulate wealth", "Protect a secret", "Revenge", "Serve a deity", "Explore", "Gain status", "Find belonging"] },
-      npcAppearance: { theme: "Fantasy", enabled: true, options: ["Scarred", "Elegant", "Weathered", "Regal", "Unkempt", "Armored", "Robed", "Wild-haired", "Tattooed", "Disguised"] },
-      itemType: { theme: "Fantasy", enabled: true, options: ["Weapon", "Armor", "Potion", "Relic", "Scroll", "Tool", "Wondrous item", "Ring", "Amulet", "Consumable"] },
-      itemMaterial: { theme: "Fantasy", enabled: true, options: ["Iron", "Steel", "Silver", "Gold", "Bronze", "Wood", "Obsidian", "Crystal", "Bone", "Enchanted cloth"] },
-      itemQuality: { theme: "Fantasy", enabled: true, options: ["Crude", "Common", "Fine", "Masterwork", "Exquisite", "Worn", "Pristine"] },
-      itemRarity: { theme: "Fantasy", enabled: true, options: ["Common", "Uncommon", "Rare", "Very rare", "Legendary", "Unique"] },
-      itemPower: { theme: "Fantasy", enabled: true, options: ["Protective", "Elemental", "Healing", "Deceptive", "Strengthening", "Divination", "Summoning", "Cursed"] },
-      itemAge: { theme: "Fantasy", enabled: true, options: ["New", "Aged", "Centuries-old", "Ancient", "Prehistoric", "Recently ruined"] },
-      questType: { theme: "Fantasy", enabled: true, options: ["Rescue", "Investigation", "Retrieval", "Diplomacy", "Exploration", "Infiltration", "Escort", "Bounty", "Defense", "Discovery"] },
-      questObjective: { theme: "Fantasy", enabled: true, options: ["Find a person", "Recover an artifact", "Kill a monster", "Break a curse", "Deliver a message", "Secure a location", "Uncover a traitor", "Prevent a ritual"] },
-      questAntagonist: { theme: "Fantasy", enabled: true, options: ["Bandit leader", "Corrupt noble", "Cult", "Dragon", "Undead", "Fey court", "Necromancer", "Warlock", "Monster pack", "Mysterious benefactor"] },
-      questLocation: { theme: "Fantasy", enabled: true, options: ["Village", "Capital", "Dungeon", "Forest", "Mountain", "Underworld", "Castle", "Ancient temple", "Borderland", "Hidden valley"] },
-      questComplication: { theme: "Fantasy", enabled: true, options: ["A traitor", "Bad weather", "A rival party", "Limited time", "A moral choice", "Unreliable guide", "Political tension", "A false accusation"] },
-      questReward: { theme: "Fantasy", enabled: true, options: ["Gold", "Magic item", "Information", "Land", "Favor", "Renown", "Safe passage", "Rare resource"] },
-      questTone: { theme: "Fantasy", enabled: true, options: ["Heroic", "Horror", "Political", "Comedic", "Melancholy", "Mystery", "Romantic", "War", "Epic"] },
-      sciWorld: { theme: "Sci-Fi", enabled: false, options: ["Far future", "Cyberpunk", "Post-apocalyptic", "Interstellar", "Near future", "Solar system age", "First contact"] },
-      sciLocation: { theme: "Sci-Fi", enabled: false, options: ["Orbital station", "Colony", "Starship", "Megacity", "Alien planet", "Moon base", "Asteroid", "Derelict", "Dyson structure"] },
-      sciTech: { theme: "Sci-Fi", enabled: false, options: ["Cybernetics", "AI", "Nanotechnology", "Faster-than-light travel", "Energy shields", "Genetic engineering", "Robotics", "Quantum systems"] },
-      sciFaction: { theme: "Sci-Fi", enabled: false, options: ["Corporate enclave", "Planetary republic", "Military coalition", "Research guild", "Smuggler union", "Alien alliance", "Synthetic collective", "Rebel fleet"] },
-      sciThreat: { theme: "Sci-Fi", enabled: false, options: ["AI uprising", "Alien incursion", "Biohazard", "Civil war", "Corporate coup", "Solar event", "Rogue fleet", "Unstable portal", "Resource collapse"] }
-    };
+    return structuredClone(DEFAULT_LISTS);
   }
 
   static randomIndex(length, rng = Math.random) {
@@ -209,9 +197,9 @@ export class FoundryGPTCore {
 
   static listsForType(type, lists) {
     const types = ["scene", "npc", "item", "quest"];
-    return Object.fromEntries(Object.entries(lists ?? {}).filter(([key]) => {
+    return Object.fromEntries(Object.entries(lists ?? {}).filter(([key, list]) => {
       const owner = types.find(candidate => key.startsWith(candidate));
-      return !owner || owner === type;
+      return !list.excludeFromAutomatic && (!owner || owner === type);
     }));
   }
 
@@ -272,20 +260,49 @@ export class FoundryGPTCore {
 
   static themeStates(lists, saved = {}) {
     const entries = Object.values(lists).map(list => ({ list, themes: this.listThemes(list) }));
-    const names = new Set(entries.flatMap(entry => entry.themes));
+    const names = new Set(entries.flatMap(entry => [
+      ...entry.themes,
+      ...(Array.isArray(entry.list.options) ? entry.list.options.flatMap(option =>
+        option && typeof option === "object" ? this.listThemes(option) : []) : [])
+    ]));
     return Object.fromEntries([...names].map(name => {
       if (Object.hasOwn(saved, name)) return [name, Boolean(saved[name])];
       const matching = entries.filter(entry => entry.themes.includes(name));
       const exclusive = matching.filter(entry => entry.themes.length === 1);
-      return [name, (exclusive.length ? exclusive : matching).some(entry => entry.list.enabled)];
+      const enabled = matching.length
+        ? (exclusive.length ? exclusive : matching).some(entry => entry.list.enabled)
+        : entries.some(({ list }) => list.enabled && Array.isArray(list.options) && list.options.some(option =>
+          option && typeof option === "object" && option.enabled !== false && this.listThemes(option).includes(name)));
+      return [name, enabled];
     }));
   }
 
   static listsWithThemes(lists, states) {
     return Object.fromEntries(Object.entries(lists).map(([key, list]) => {
       const themes = this.listThemes(list);
-      return [key, { ...list, enabled: list.enabled && (!themes.length || themes.some(theme => states[theme])) }];
+      const filtered = this.filterListOptions(list, option => {
+        if (!option || typeof option !== "object") return true;
+        const optionThemes = this.listThemes(option);
+        return !optionThemes.length || optionThemes.some(theme => states[theme]);
+      });
+      return [key, {
+        ...filtered,
+        enabled: list.enabled && (!themes.length || themes.some(theme => states[theme]))
+          && (!Array.isArray(list.options) || !list.options.length || filtered.options.length > 0)
+      }];
     }));
+  }
+
+  static filterListOptions(list, predicate) {
+    if (!Array.isArray(list.options)) return list;
+    const options = [];
+    const indexes = [];
+    list.options.forEach((option, index) => {
+      if (!predicate(option)) return;
+      options.push(option);
+      indexes.push(list._foundryGPTOptionIndices?.[index] ?? index);
+    });
+    return { ...list, options, _foundryGPTOptionIndices: indexes };
   }
 
   static applyTheme(lists, theme, enabled) {

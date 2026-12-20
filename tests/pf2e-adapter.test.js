@@ -61,6 +61,11 @@ test("PF2e adapter validates and maps NPC source fields; other systems are unsup
   assert.equal(getSystemAdapter("pf2e", "character"), null);
   assert.equal(getSystemAdapter("other", "npc"), null);
   const data = pf2eAdapter.parse(payload());
+  const selection = pf2eAdapter.prepare({ npcLevel: "4" });
+  assert.match(selection.instructions, /exactly this level/);
+  assert.equal(pf2eAdapter.parse(payload(), selection).stats.level, 4);
+  assert.throws(() => pf2eAdapter.parse(payload(), pf2eAdapter.prepare({ npcLevel: "7" })), /selected character level was 7/);
+  assert.throws(() => pf2eAdapter.prepare({ npcLevel: "invalid" }), /selected character level/);
   const system = pf2eAdapter.actorSystem(data);
   assert.deepEqual(system.details.level, { value: 4 });
   assert.deepEqual(system.abilities.str, { mod: 4 });

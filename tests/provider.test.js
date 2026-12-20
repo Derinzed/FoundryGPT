@@ -16,6 +16,19 @@ test("sends the configured text model and trimmed key to the text endpoint", asy
   assert.equal(JSON.parse(request.options.body).messages[1].content, "A prompt");
 });
 
+test("scene images can use automatic sizing without changing other image defaults", async t => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    requests.push(JSON.parse(options.body));
+    return Response.json({ data: [{ b64_json: "image" }] });
+  });
+  const provider = new FoundryGPTProvider({ imageApiKey: "sk-test", imageModel: "gpt-image-2.6-sunburst" });
+  await provider.generateImage("map", { size: "auto" });
+  await provider.generateImage("item");
+  assert.equal(requests[0].size, "auto");
+  assert.equal(requests[1].size, "1024x1024");
+});
+
 test("reports the API's 429 code and request ID after a rejected request", async t => {
   let sent = false;
   t.mock.method(globalThis, "fetch", async () => {

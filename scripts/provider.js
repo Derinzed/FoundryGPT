@@ -55,14 +55,14 @@ export class FoundryGPTProvider {
     return text;
   }
 
-  async generateImage(prompt) {
+  async generateImage(prompt, options = {}) {
     const apiKey = this.normalizeKey(this.settings.imageApiKey);
     if (!apiKey) throw new Error("No image API key is configured.");
     if (!apiKey.startsWith("sk-")) throw new Error("The image API key does not look like an API key.");
     const response = await this.postJson(
       "https://api.openai.com/v1/images/generations",
       apiKey,
-      { model: this.settings.imageModel, prompt, n: 1, size: "1024x1024" }
+      { model: this.settings.imageModel, prompt, n: 1, size: options.size ?? "1024x1024" }
     );
     if (!response.ok) {
       throw new Error(await this.describeError(response, "Image"));

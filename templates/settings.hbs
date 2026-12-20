@@ -43,7 +43,8 @@
     <label>
       Import source
       <select name="listSource">
-        <option value="compendiums">Bundled list compendiums</option>
+        <option value="compendiums">Bundled list compendium</option>
+        <option value="character-levels">Bundled character levels only</option>
         {{#each journals}}
           <option value="{{id}}">{{name}}</option>
         {{/each}}
@@ -76,12 +77,19 @@
         <input type="checkbox" name="autoNotetaking" {{#if autoNotetaking}}checked{{/if}}>
       </label>
       <label>
+        Review and edit the prepared prompt before generation
+        <input type="checkbox" name="reviewPreparedPrompt" {{#if reviewPreparedPrompt}}checked{{/if}}>
+      </label>
+      <label>
         Context weight (0-100)
         <input type="range" name="contextWeight" min="0" max="100" value="{{contextWeight}}">
       </label>
     </fieldset>
     <fieldset>
       <legend>Generator Creator / Editor</legend>
+      <p>Adopt the revised built-in generators after importing the revised lists. Your current built-in definitions are backed up; custom generators are unchanged.</p>
+      <button type="button" data-action="adopt-generators">Use Revised Built-in Generators</button>
+      <button type="button" data-action="restore-generators">Restore Previous Built-in Generators</button>
       <label>
         Edit generator
         <select name="generatorEditor">
@@ -92,6 +100,8 @@
       <label>Generator ID<input name="generatorId" value="{{editor.id}}" {{#unless editor.isNew}}readonly{{/unless}} placeholder="my_generator"></label>
       <label>Name<input name="generatorLabel" value="{{editor.label}}"></label>
       <label>Base prompt<textarea name="generatorPrompt">{{editor.basePrompt}}</textarea></label>
+      <label>Pre-generation instructions<textarea name="generatorPreGenerationPrompt" rows="4">{{editor.preGenerationPrompt}}</textarea></label>
+      <p>The text model uses these instructions and the selected inputs to prepare the prompt before content and image generation.</p>
       <label>Text generation instructions<textarea name="generatorTextPrompt" rows="4">{{editor.textPrompt}}</textarea></label>
       <label>Image generation instructions<textarea name="generatorImagePrompt" rows="4">{{editor.imagePrompt}}</textarea></label>
       <p>Prompt placeholders: {selectedPrompt}, {description}, {sceneScale}, and {sceneScaleDetail}. Actor response and system-adapter requirements are added automatically.</p>

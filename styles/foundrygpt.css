@@ -2,9 +2,19 @@
 .foundrygpt-app form { display: grid; gap: 0.75rem; }
 .foundrygpt-app fieldset { display: grid; gap: 0.5rem; }
 .foundrygpt-app label { display: grid; gap: 0.25rem; }
+.foundrygpt-app .foundrygpt-toggle { display: flex; align-items: center; gap: 0.4rem; }
 .foundrygpt-app textarea { min-height: 8rem; resize: vertical; }
 .foundrygpt-actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
 .foundrygpt-chat-log { min-height: 12rem; max-height: 20rem; overflow-y: auto; border: 1px solid var(--color-border-light-tertiary); padding: 0.5rem; }
-.foundrygpt-app fieldset fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
-.foundrygpt-app fieldset fieldset legend { grid-column: 1 / -1; }
-.foundrygpt-app fieldset fieldset label { display: flex; align-items: center; gap: 0.35rem; }
+.foundrygpt-prompt-review textarea { width: 100%; min-height: 16rem; resize: vertical; }
+.foundrygpt-app .foundrygpt-lists { gap: 0.25rem; }
+.foundrygpt-app .foundrygpt-list { display: block; margin: 0; padding: 0.25rem 0.5rem; }
+.foundrygpt-app .foundrygpt-list-options { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.2rem 0.75rem; }
+.foundrygpt-app .foundrygpt-list-options label { display: inline-flex; align-items: center; gap: 0.25rem; }
+.foundrygpt-app .foundrygpt-list-options input[type="checkbox"] { flex: 0 0 auto; margin: 0; }
+.foundrygpt-app textarea[name="override"] { min-height: 3.5rem; }
+.foundrygpt-generation-status { display: flex; align-items: center; gap: 0.5rem; }
+.foundrygpt-generation-status[hidden] { display: none; }
+.foundrygpt-generation-status::before { content: ""; width: 0.9rem; height: 0.9rem; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: foundrygpt-spin 1s linear infinite; }
+@keyframes foundrygpt-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .foundrygpt-generation-status::before { animation: none; } }

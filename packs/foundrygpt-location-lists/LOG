@@ -1,3 +1,8 @@
-2026/12/20-03:11:35.886 46990 Recovering log #15
-2026/12/20-03:11:35.892 46990 Delete type=0 #15
-2026/12/20-03:11:35.893 46990 Delete type=3 #13
+2026/12/20-15:27:21.429 4bc60 Recovering log #24
+2026/12/20-15:27:21.433 4bc60 Delete type=0 #24
+2026/12/20-15:27:21.433 4bc60 Delete type=3 #23
+2026/12/20-15:37:17.611 3e140 Level-0 table #28: started
+2026/12/20-15:37:17.611 3e140 Level-0 table #28: 0 bytes OK
+2026/12/20-15:37:17.612 3e140 Delete type=0 #26
+2026/12/20-15:37:17.616 3e140 Manual compaction at level-0 from '!journal!fgptLocation0001' @ 72057594037927935 : 1 .. '!journal.pages!fgptLocation0001.fgptLocPage00001' @ 0 : 0; will stop at (end)
+2026/12/20-15:37:17.622 3e140 Manual compaction at level-1 from '!journal!fgptLocation0001' @ 72057594037927935 : 1 .. '!journal.pages!fgptLocation0001.fgptLocPage00001' @ 0 : 0; will stop at (end)

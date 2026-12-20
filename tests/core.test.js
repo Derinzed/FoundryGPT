@@ -6,8 +6,8 @@ import { FoundryGPTProvider } from "../scripts/provider.js";
 
 test("default lists include Fantasy and Sci-Fi themes", () => {
   const lists = FoundryGPTCore.defaultLists();
-  assert.equal(lists.npcRace.theme, "Fantasy");
-  assert.equal(lists.sciWorld.theme, "Sci-Fi");
+  assert.deepEqual(lists.npcRace.themes, ["Fantasy", "Sci-Fi"]);
+  assert.deepEqual(lists.sciTech.themes, ["Sci-Fi"]);
 });
 
 test("randomIndex returns a conventional in-bounds index", () => {
@@ -119,7 +119,7 @@ test("theme toggle updates only matching lists", () => {
   const lists = FoundryGPTCore.defaultLists();
   const disabled = FoundryGPTCore.applyTheme(lists, "Fantasy", false);
   assert.equal(disabled.npcRace.enabled, false);
-  assert.equal(disabled.sciWorld.enabled, false);
+  assert.equal(disabled.sciTech.enabled, false);
 });
 
 test("lists support multiple themes without enabling unrelated disabled themes", () => {
@@ -142,6 +142,47 @@ test("lists support multiple themes without enabling unrelated disabled themes",
   assert.throws(() => FoundryGPTCore.listThemes({ themes: ["Fantasy", 3] }), /non-empty strings/);
 });
 
+test("shared attributes filter individual values by theme and generator option", () => {
+  const lists = {
+    locationType: {
+      themes: ["Fantasy", "Sci-Fi"], enabled: true,
+      options: [
+        "Ruins",
+        { value: "Tavern", theme: "Fantasy", when: { locationKind: "Building" } },
+        { value: "Starship", theme: "Sci-Fi", when: { locationKind: "Ship" } }
+      ],
+      disabledOptions: ["Tavern"]
+    }
+  };
+  const fantasy = FoundryGPTCore.listsWithThemes(lists, { Fantasy: true, "Sci-Fi": false });
+  assert.deepEqual(fantasy.locationType._foundryGPTOptionIndices, [0, 1]);
+  const generator = { lists: [{ key: "locationType", prompt: "Location: {locationType}." }], options: [], includeOtherLists: false };
+  const ship = FoundryGPTCore.generatorLists("scene", generator, fantasy, { locationKind: "Ship" });
+  assert.deepEqual(ship.locationType.options, ["Ruins"]);
+  const science = FoundryGPTCore.listsWithThemes(lists, { Fantasy: false, "Sci-Fi": true });
+  const selected = FoundryGPTCore.generatorLists("scene", generator, science, { locationKind: "Ship" });
+  assert.deepEqual(selected.locationType._foundryGPTOptionIndices, [0, 2]);
+  assert.equal(FoundryGPTCore.chooseOption(selected.locationType, () => 0.9), "Starship");
+  assert.deepEqual(FoundryGPTCore.optionChoices({ sourceList: "locationType" }, science, { locationKind: "Building" }), ["Ruins"]);
+  assert.deepEqual(FoundryGPTCore.optionChoices({ sourceList: "locationType" }, science, { locationKind: "Ship" }), ["Ruins", "Starship"]);
+  assert.deepEqual(FoundryGPTCore.themeStates({ locationType: { enabled: true, options: [
+    { value: "Elf", theme: "Fantasy" }, { value: "Robot", theme: "Sci-Fi" }
+  ] } }), { Fantasy: true, "Sci-Fi": true });
+});
+
+test("bundled setting genres follow enabled themes", () => {
+  const lists = FoundryGPTCore.defaultLists();
+  const fantasy = FoundryGPTCore.listsWithThemes(lists, { Fantasy: true, "Sci-Fi": false });
+  const science = FoundryGPTCore.listsWithThemes(lists, { Fantasy: false, "Sci-Fi": true });
+  const values = list => list.options.map(option => typeof option === "string" ? option : option.value);
+  assert.ok(values(fantasy.sceneWorld).includes("High fantasy"));
+  assert.ok(!values(fantasy.sceneWorld).includes("Cyberpunk"));
+  assert.ok(values(science.sceneWorld).includes("Cyberpunk"));
+  assert.ok(!values(science.sceneWorld).includes("High fantasy"));
+  assert.ok(values(science.sceneRegion).includes("Space"));
+  assert.ok(!values(fantasy.sceneRegion).includes("Space"));
+});
+
 test("template JSON is validated", () => {
   assert.deepEqual(FoundryGPTCore.parseTemplateJson('{"race":{"enabled":true}}'), {
     race: { enabled: true }
@@ -149,33 +190,50 @@ test("template JSON is validated", () => {
   assert.throws(() => FoundryGPTCore.parseTemplateJson("[]"), /Invalid list template JSON/);
 });
 
-test("the list compendium contains valid JournalEntry JSON lines", () => {
-  const path = new URL("../packs/foundrygpt-lists.db", import.meta.url);
+test("the single list compendium contains named journals with complete list pages", () => {
+  const manifest = JSON.parse(readFileSync(new URL("../module.json", import.meta.url), "utf8"));
+  const packs = manifest.packs.filter(pack => pack.type === "JournalEntry");
+  assert.deepEqual(packs.map(pack => pack.path), ["packs/foundrygpt-attributes"]);
+  const path = new URL("../packs/foundrygpt-attributes.db", import.meta.url);
   const lines = readFileSync(path, "utf8").trim().split(/\r?\n/).filter(Boolean);
-  assert.equal(lines.length, 5);
-  for (const line of lines) {
-    const journal = JSON.parse(line);
+  const journals = lines.map(line => JSON.parse(line));
+  assert.deepEqual(journals.map(journal => journal.name).sort(), [
+    "Character Levels", "Items", "Location Types", "NPC Traits", "Quests", "Scenes", "Factions, Threats and Technology"
+  ].sort());
+  const keys = new Set();
+  for (const journal of journals) {
+    assert.match(journal._id, /^[A-Za-z0-9]{16}$/);
+    assert.equal(journal.pages.length, 1);
+    assert.match(journal.pages[0]._id, /^[A-Za-z0-9]{16}$/);
+    assert.ok(journal.pages[0].name);
     assert.equal(journal.pages[0].type, "text");
-    const definitions = JSON.parse(journal.pages[0].text.content);
-    assert.ok(Object.keys(definitions).length >= 5);
+    const definitions = JSON.parse(journal.pages[0].text.content.replace(/^<pre>|<\/pre>$/g, ""));
+    assert.ok(Object.keys(definitions).length > 0);
+    for (const [key, list] of Object.entries(definitions)) {
+      assert.equal(keys.has(key), false, `duplicate list ${key}`);
+      keys.add(key);
+      assert.equal(typeof list.enabled, "boolean");
+      assert.ok(Array.isArray(list.options) && list.options.length > 0, `${key} should have options`);
+    }
   }
 });
 
 test("every major generation has fully defined compendium lists", () => {
-  const lines = readFileSync(new URL("../packs/foundrygpt-lists.db", import.meta.url), "utf8").trim().split(/\r?\n/);
+  const lines = readFileSync(new URL("../packs/foundrygpt-attributes.db", import.meta.url), "utf8").trim().split(/\r?\n/);
   const combined = Object.assign({}, ...lines.map(line => {
     const journal = JSON.parse(line);
-    return JSON.parse(journal.pages[0].text.content);
+    return JSON.parse(journal.pages[0].text.content.replace(/^<pre>|<\/pre>$/g, ""));
   }));
   for (const key of [
     "sceneWorld", "sceneRegion", "sceneLocation", "sceneWeather", "sceneMood",
     "npcRace", "npcGender", "npcAge", "npcClass", "npcAppearance",
     "itemType", "itemMaterial", "itemRarity", "itemPower",
-    "questType", "questObjective", "questAntagonist", "questReward",
-    "sciWorld", "sciLocation", "sciTech", "sciFaction", "sciThreat"
+    "questObjective", "questAntagonist", "questReward",
+    "sciTech", "factionType", "threatType", "npcLevel", "itemCondition"
   ]) {
     assert.ok(combined[key]?.options?.length >= 3, `${key} should be fully defined`);
   }
+  assert.deepEqual(FoundryGPTCore.defaultLists(), combined);
 });
 
 test("provider trims API keys and rejects missing keys before network use", async () => {

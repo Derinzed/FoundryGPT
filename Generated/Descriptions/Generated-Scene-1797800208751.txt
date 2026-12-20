@@ -1,0 +1,14 @@
+SCENE: The Shadowmire Smuggler
+
+A top-down tactical map of an aged smuggler ship stranded in a shallow, misty coastal wetland at sunset. The vessel is wedged among dense reeds and twisted mangrove roots, its dark wooden hull slick with rain. The deck is uneven and slick, scattered with crates, barrels, and coils of rope, some partially broken revealing illicit goods. A partially lowered sail hangs limp, torn by weather and time.
+
+Key features include:
+
+- Narrow gangplanks connecting the ship’s deck to muddy banks and knotted mangrove roots, allowing movement on and off the vessel.
+- A partially flooded lower hold accessible via a trapdoor, containing hidden compartments and a flickering lantern.
+- The captain’s cabin at the stern, reinforced with patched planks and barred windows, offering cover and an ominous atmosphere.
+- A collapsed mast leaning toward the water, creating a hazard and tactical choke point.
+- Rain puddles pooling on deck with occasional lightning reflections providing dim, shifting light.
+- Surrounding marshland terrain with knee-high water, scattered rocks, and thick clumps of reeds providing difficult terrain and concealment.
+
+The map supports stealth and combat encounters amid slippery surfaces and limited visibility, emphasizing tactical use of the ship’s damaged state and hostile coastal wetland environment under a stormy sunset sky.

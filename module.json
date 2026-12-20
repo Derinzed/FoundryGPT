@@ -28,19 +28,9 @@
   ],
   "packs": [
     {
-      "name": "foundrygpt-lists",
+      "name": "foundrygpt-generation-lists",
       "label": "FoundryGPT Generation Lists",
-      "path": "packs/foundrygpt-lists.db",
-      "type": "JournalEntry",
-      "ownership": {
-        "PLAYER": "NONE",
-        "ASSISTANT": "OWNER"
-      }
-    },
-    {
-      "name": "foundrygpt-location-lists",
-      "label": "FoundryGPT Location Lists",
-      "path": "packs/foundrygpt-location-lists",
+      "path": "packs/foundrygpt-attributes",
       "type": "JournalEntry",
       "ownership": {
         "PLAYER": "NONE",

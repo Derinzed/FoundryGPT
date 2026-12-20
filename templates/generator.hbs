@@ -8,6 +8,10 @@
       {{/each}}
     </select>
   </label>
+  <label class="foundrygpt-toggle">
+    <input type="checkbox" name="disableLists" {{#if disableLists}}checked{{/if}}>
+    Disable lists (use the text field instead)
+  </label>
   {{#each generatorOptions}}
     <label>
       {{label}}
@@ -19,27 +23,32 @@
     </label>
     {{#if missing}}<p>No enabled options. Import or enable the required list in settings.</p>{{/if}}
   {{/each}}
-  <fieldset>
+  {{#unless disableLists}}
+  <fieldset class="foundrygpt-lists">
     <legend>{{typeLabel}} Lists</legend>
     {{#unless listRows.length}}
       <p>No enabled lists are available. Import lists or enable a theme in FoundryGPT settings.</p>
     {{/unless}}
     {{#each listRows}}
-      <fieldset>
+      <fieldset class="foundrygpt-list">
         <legend>{{label}}</legend>
-        {{#each options}}
-          <label>
-            <input type="checkbox" data-list-key="{{../key}}" data-option-index="{{index}}" {{#if enabled}}checked{{/if}}>
-            {{value}}
-          </label>
-        {{/each}}
+        <div class="foundrygpt-list-options">
+          {{#each options}}
+            <label>
+              <input type="checkbox" data-list-key="{{../key}}" data-option-index="{{index}}" {{#if enabled}}checked{{/if}}>
+              {{value}}
+            </label>
+          {{/each}}
+        </div>
       </fieldset>
     {{/each}}
   </fieldset>
+  {{/unless}}
   <label>
-    User Override
-    <textarea name="override" placeholder="Optional text to add to this generation">{{override}}</textarea>
+    User Request
+    <textarea name="override" placeholder="Describe what you want to generate">{{override}}</textarea>
   </label>
+  <div class="foundrygpt-generation-status" data-generation-status role="status" aria-live="polite" {{#unless activeGenerations}}hidden{{/unless}}></div>
   <div class="foundrygpt-actions">
     <button type="button" data-action="save-template"><i class="fas fa-bookmark"></i> Save Template</button>
     <button type="button" data-action="generate"><i class="fas fa-wand-magic-sparkles"></i> Generate</button>

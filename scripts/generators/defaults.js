@@ -5,6 +5,7 @@ import { questDefinition } from "./journal.js";
 
 const DEFINITIONS = { scene: sceneDefinition, npc: npcDefinition, item: itemDefinition, quest: questDefinition };
 const OUTPUT_TYPES = { scene: "scene", npc: "actor", item: "item", quest: "journal" };
+const DEFAULT_PRE_GENERATION_PROMPT = "Rewrite the supplied generator inputs as a clear, well-organized prompt for creating the requested content. Preserve every selected detail and the user's request; do not generate the content itself or introduce conflicting details. Return only the rewritten prompt.";
 export const PROMPT_TEMPLATES = Object.fromEntries(Object.entries(DEFINITIONS).map(([id, definition]) => [id, definition.lines]));
 const OUTPUT_DEFAULTS = Object.fromEntries(Object.entries(DEFINITIONS).map(([id, definition]) => [OUTPUT_TYPES[id], definition.outputDefaults]));
 
@@ -14,6 +15,7 @@ export function withOutputDefaults(generator) {
     ...generator,
     basePrompt: generator.output.type === "actor" && generator.basePrompt === "Create a system-neutral non-player character using these selected details."
       ? PROMPT_TEMPLATES.npc[0] : generator.basePrompt,
+    preGenerationPrompt: generator.preGenerationPrompt ?? DEFAULT_PRE_GENERATION_PROMPT,
     textPrompt: generator.textPrompt ?? defaults.textPrompt,
     imagePrompt: generator.imagePrompt ?? defaults.imagePrompt,
     output: {

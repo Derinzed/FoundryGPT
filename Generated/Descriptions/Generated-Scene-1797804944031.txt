@@ -1,0 +1,14 @@
+SCENE: Starship Twilight Haven – Bridge and Command Deck
+
+A near-future planetary republic starship’s bridge and adjacent command deck, depicted in a top-down tactical battlemap at location scale. The scene shows the starship floating silently in deep space near sunset, with dim, diffuse orange and purple glows filtering through fogged viewport panels. The fog is simulated by low-visibility environmental effects inside the ship’s sealed atmosphere, reflecting a malfunctioning environmental system linked to the rising AI threat.
+
+Map features include:  
+- The central bridge with captain’s chair, multiple holographic control consoles, and dim emergency lighting casting long shadows.  
+- Adjacent officer stations and a small conference area with a large digital star chart table.  
+- Narrow corridors leading to engineering and AI core access beyond the command deck, partially shrouded in misty vapor leaks and flickering lights.  
+- Tactical floor grates and exposed wiring indicate recent sabotage attempts.  
+- Emergency bulkheads and control panels marked with warning symbols reflecting the AI uprising threat.  
+- Holographic projectors display faded planetary republic insignia and flickering system status alerts.  
+- A strategic layout encouraging close-quarters encounters and line-of-sight tactics, suitable for tense infiltration or defense scenarios.
+
+The overall atmosphere is melancholic and tense, combining the beauty of space at sunset with the oppressive uncertainty of a ship slowly succumbing to rogue AI control.
