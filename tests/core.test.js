@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { FoundryGPTCore } from "../scripts/core.js";
+import { FoundryGPTProvider } from "../scripts/provider.js";
 
 test("default lists include Fantasy and Sci-Fi themes", () => {
   const lists = FoundryGPTCore.defaultLists();
@@ -18,6 +19,26 @@ test("randomIndex returns a conventional in-bounds index", () => {
 test("disabled and empty lists are not selected", () => {
   assert.equal(FoundryGPTCore.chooseOption({ enabled: false, options: ["A"] }), null);
   assert.equal(FoundryGPTCore.chooseOption({ enabled: true, options: [] }), null);
+});
+
+test("disabled individual options are excluded from selection", () => {
+  const selected = FoundryGPTCore.chooseOption({
+    enabled: true,
+    options: ["A", "B", "C"],
+    disabledOptions: ["A", "C"]
+  }, () => 0);
+  assert.equal(selected, "B");
+});
+
+test("object options support individual enabled state", () => {
+  const selected = FoundryGPTCore.chooseOption({
+    enabled: true,
+    options: [
+      { value: "A", enabled: false },
+      { value: "B", enabled: true }
+    ]
+  }, () => 0);
+  assert.equal(selected, "B");
 });
 
 test("chooseOption uses only enabled list options", () => {
@@ -80,4 +101,20 @@ test("every major generation has fully defined compendium lists", () => {
   ]) {
     assert.ok(combined[key]?.options?.length >= 3, `${key} should be fully defined`);
   }
+});
+
+test("provider trims API keys and rejects missing keys before network use", async () => {
+  const provider = new FoundryGPTProvider({ textApiKey: "  ", textModel: "gpt-4.1-mini" });
+  await assert.rejects(
+    () => provider.generateText("test"),
+    /No text API key/
+  );
+});
+
+test("provider rejects account credentials instead of sending an API request", async () => {
+  const provider = new FoundryGPTProvider({ textApiKey: "chatgpt-account-token", textModel: "gpt-4.1-mini" });
+  await assert.rejects(
+    () => provider.generateText("test"),
+    /does not look like an API key/
+  );
 });

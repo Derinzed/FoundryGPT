@@ -5,3 +5,6 @@
 .foundrygpt-app textarea { min-height: 8rem; resize: vertical; }
 .foundrygpt-actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
 .foundrygpt-chat-log { min-height: 12rem; max-height: 20rem; overflow-y: auto; border: 1px solid var(--color-border-light-tertiary); padding: 0.5rem; }
+.foundrygpt-app fieldset fieldset { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
+.foundrygpt-app fieldset fieldset legend { grid-column: 1 / -1; }
+.foundrygpt-app fieldset fieldset label { display: flex; align-items: center; gap: 0.35rem; }

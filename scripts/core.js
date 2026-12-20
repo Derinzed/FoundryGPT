@@ -45,8 +45,16 @@ export class FoundryGPTCore {
 
   static chooseOption(list, rng = Math.random) {
     if (!list?.enabled) return null;
-    const options = Array.isArray(list.options) ? list.options.filter(option => typeof option === "string" && option.trim()) : [];
-    return options.length ? options[this.randomIndex(options.length, rng)] : null;
+    const disabledOptions = new Set(Array.isArray(list.disabledOptions) ? list.disabledOptions : []);
+    const options = Array.isArray(list.options)
+      ? list.options
+          .map(option => typeof option === "string"
+            ? { value: option, enabled: true }
+            : { value: String(option?.value ?? ""), enabled: option?.enabled !== false })
+          .filter(option => option.value.trim() && option.enabled && !disabledOptions.has(option.value))
+      : [];
+    if (!options.length) return null;
+    return options[this.randomIndex(options.length, rng)].value;
   }
 
   static chooseOneOrMore(list, rng = Math.random) {

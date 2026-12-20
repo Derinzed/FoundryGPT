@@ -12,6 +12,8 @@ The user should be allowed to create custom list templates, meaning if a user re
 
 All lists must be modifieable and saveable client side in the module's settings menu
 
+Generation windows shall render every list option as an individual checkbox.  Unchecked options shall be excluded from deterministic selection; checked options shall remain eligible.  List-level enablement shall determine whether a list is available, while option-level checkboxes determine whether individual values may be selected.  Saving settings or generating content shall use explicit ApplicationV2 click handlers and shall not depend on nested forms.
+
 All FoundryGPT list definitions shall be stored as JournalEntries in a Foundry VTT compendium supplied by the module.  The built-in compendium shall contain fully defined list journals, organized for scene, NPC, item, quest, fantasy, and sci-fi generation.  Users shall be able to import those journal entries into their world and modify or extend the imported copies; imported modifications shall be saved client-side with the module settings.  The original compendium journals shall remain read-only module-owned definitions and shall not be overwritten by local edits.
 
 Lists must be able to be enabed/disabled in the settings menu
@@ -45,7 +47,7 @@ The module should take key things and add them to the FoundryGPTContext journal.
 
 # Part 2 - Implementation & Architectural Requirements
 ## 1: AI Model Support
-The module should support AI models that are capable of speach and image creation. It Should allow two different models, one for speach, one for images, at the same. This will require two unique API keys, but this should be an opt in option, and the default should be a single model, with a single api key. Hide the advanced option behind an advanced section.
+The module should support separate text and image models. Both model selectors shall appear in the main settings and image generation shall not have an enable/disable setting. The image API key is optional; when blank, the text API key is used for both services.
 
 The module should also outline which models in the dropdowns are best for what, and will use the most tokens for specific tasks.
 

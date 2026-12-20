@@ -6,10 +6,14 @@ FoundryGPT is an opt-in AI generation module for Foundry VTT 13. It is system-ne
 
 1. Open **Module Settings** and select **Configure FoundryGPT**.
 2. Enter a text API key and choose a text model.
-3. Optionally open **Advanced** and enable a separate image model/key.
-4. Add campaign notes to the **FoundryGPTContext** journal.
+3. Choose an image model. Optionally enter a separate image API key; otherwise, the text key is used.
+4. Click **Save Settings**. Optionally add campaign notes to the **FoundryGPTContext** journal.
 
 All API keys and list templates are stored with client settings. The module does not modify a world or create content until a generation is started.
+
+API keys are trimmed and validated as secret keys beginning with `sk-` before sending a request. A network-blocked request is reported separately from an HTTP error. An HTTP 429 means the API rejected the request for a quota or rate limit; rejected requests may not appear as usage. Check API billing and the key's organization and project limits. ChatGPT subscriptions and API billing are separate. The error notification includes the API error code and request ID when available; do not share your API key when seeking support.
+
+OpenAI has retired `gpt-image-1` and `dall-e-3`. Existing selections of those models are changed to GPT-Image-2.6 Sunburst on world load; GPT-Image-2.6 Flare is also available in settings. Check [model pricing](https://developers.openai.com/api/docs/pricing) and your project access before generating images.
 
 ## Generating Content
 
@@ -21,6 +25,7 @@ The module creates four world macros:
 - Generate Quest
 
 Each macro opens a dedicated generator. Lists are randomized deterministically with Foundry-side conventional randomness, not by the AI model.
+Every value in a list has its own checkbox. Clear a checkbox to exclude that value from generation; the list itself can still remain enabled.
 
 ## List Journals
 

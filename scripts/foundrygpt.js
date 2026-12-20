@@ -3,15 +3,16 @@ import { FoundryGPTProvider } from "./provider.js";
 import { FoundryGPTStorage } from "./storage.js";
 
 const MODULE_ID = "FoundryGPT";
+const DEFAULT_IMAGE_MODEL = "gpt-image-2.6-sunburst";
+const RETIRED_IMAGE_MODELS = new Set(["gpt-image-1", "dall-e-3"]);
 
 class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2) {
   static DEFAULT_OPTIONS = {
     id: "foundrygpt-generation",
     classes: ["foundrygpt-app"],
-    tag: "form",
+    tag: "div",
     window: { title: "FoundryGPT", resizable: true },
-    position: { width: 620, height: "auto" },
-    form: { handler: FoundryGPTApplication.onSubmit, submitOnChange: false, closeOnSubmit: false }
+    position: { width: 620, height: "auto" }
   };
 
   static PARTS = {
@@ -36,22 +37,16 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
       typeLabel: this.type[0].toUpperCase() + this.type.slice(1),
       listRows: Object.entries(relevant).map(([key, list]) => ({
         key,
-        enabled: list.enabled,
-        options: list.options.join("\n")
+        label: key,
+        options: list.options.map((option, index) => {
+          const value = typeof option === "string" ? option : String(option.value);
+          const enabled = typeof option === "object"
+            ? option.enabled !== false
+            : !list.disabledOptions?.includes(value);
+          return { index, value, enabled };
+        })
       }))
     };
-  }
-
-  static async onSubmit(event, form, formData) {
-    event.preventDefault?.();
-    const app = this;
-    const data = formData.object;
-    const lists = game.settings.get(MODULE_ID, "lists");
-    for (const [key, list] of Object.entries(lists)) {
-      if (Object.hasOwn(data, key)) list.enabled = true;
-      if (Object.hasOwn(data, `${key}_options`)) list.options = data[`${key}_options`].split(/\r?\n/).map(v => v.trim()).filter(Boolean);
-    }
-    await app.generate(data.override ?? "");
   }
 
   async generate(override) {
@@ -61,7 +56,38 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
 
   async _onRender(context, options) {
     await super._onRender(context, options);
-    this.element.querySelector('[data-action="save-template"]')?.addEventListener("click", () => saveTemplate(""));
+    this.element.querySelector('[data-action="save-template"]')?.addEventListener("click", async () => {
+      await this.applyOptionSelections();
+      await saveTemplate("");
+    });
+    this.element.querySelector('[data-action="generate"]')?.addEventListener("click", async () => {
+      try {
+        await this.applyOptionSelections();
+        const override = this.element.querySelector('[name="override"]')?.value ?? "";
+        await this.generate(override);
+      } catch (error) {
+        console.error("FoundryGPT | Generation failed", error);
+        ui.notifications.error(`FoundryGPT generation failed: ${error.message}`);
+      }
+    });
+  }
+
+  async applyOptionSelections() {
+    const lists = foundry.utils.deepClone(game.settings.get(MODULE_ID, "lists"));
+    for (const listKey of Object.keys(lists)) {
+      const checkboxes = [...this.element.querySelectorAll(`[data-list-key="${CSS.escape(listKey)}"]`)];
+      if (!checkboxes.length) continue;
+      const disabledOptions = [];
+      for (const checkbox of checkboxes) {
+        if (!checkbox.checked) {
+          const index = Number(checkbox.dataset.optionIndex);
+          const option = lists[listKey].options[index];
+          disabledOptions.push(typeof option === "string" ? option : option.value);
+        }
+      }
+      lists[listKey].disabledOptions = disabledOptions;
+    }
+    await game.settings.set(MODULE_ID, "lists", lists);
   }
 }
 
@@ -69,10 +95,9 @@ class FoundryGPTSettings extends foundry.applications.api.HandlebarsApplicationM
   static DEFAULT_OPTIONS = {
     id: "foundrygpt-settings",
     classes: ["foundrygpt-app"],
-    tag: "form",
+    tag: "div",
     window: { title: "FoundryGPT Settings", resizable: true },
-    position: { width: 680, height: "auto" },
-    form: { handler: FoundryGPTSettings.onSubmit, submitOnChange: false, closeOnSubmit: true }
+    position: { width: 680, height: "auto" }
   };
 
   static PARTS = {
@@ -87,8 +112,8 @@ class FoundryGPTSettings extends foundry.applications.api.HandlebarsApplicationM
       { value: "gpt-4o", label: "GPT-4o - strongest general speech generation" }
     ];
     const imageModels = [
-      { value: "gpt-image-1", label: "GPT Image 1 - best image quality" },
-      { value: "dall-e-3", label: "DALL-E 3 - higher token use, reliable images" }
+      { value: DEFAULT_IMAGE_MODEL, label: "GPT-Image-2.6 Sunburst - detailed images" },
+      { value: "gpt-image-2.6-flare", label: "GPT-Image-2.6 Flare - fast image generation" }
     ];
     const selectedText = game.settings.get(MODULE_ID, "textModel");
     const selectedImage = game.settings.get(MODULE_ID, "imageModel");
@@ -96,11 +121,10 @@ class FoundryGPTSettings extends foundry.applications.api.HandlebarsApplicationM
       .map(name => ({ name, enabled: Object.values(lists).some(list => list.theme === name && list.enabled) }));
     return {
       textApiKey: game.settings.get(MODULE_ID, "textApiKey"),
-      imageApiKey: game.settings.get(MODULE_ID, "imageApiKey"),
+      imageApiKey: game.settings.get(MODULE_ID, "advancedImage") ? game.settings.get(MODULE_ID, "imageApiKey") : "",
       textModel: selectedText,
       textModels: textModels.map(model => ({ ...model, selected: model.value === selectedText })),
       imageModels: imageModels.map(model => ({ ...model, selected: model.value === selectedImage })),
-      advancedImage: game.settings.get(MODULE_ID, "advancedImage"),
       randomContext: game.settings.get(MODULE_ID, "randomContext"),
       autoNotetaking: game.settings.get(MODULE_ID, "autoNotetaking"),
       contextWeight: game.settings.get(MODULE_ID, "contextWeight"),
@@ -112,25 +136,39 @@ class FoundryGPTSettings extends foundry.applications.api.HandlebarsApplicationM
   async _onRender(context, options) {
     await super._onRender(context, options);
     this.element.querySelector('[data-action="import-lists"]')?.addEventListener("click", async () => {
-      await importCompendiumLists();
-      this.render(true);
+      try {
+        await importCompendiumLists();
+        this.render(true);
+      } catch (error) {
+        console.error("FoundryGPT | List import failed", error);
+        ui.notifications.error(`FoundryGPT list import failed: ${error.message}`);
+      }
+    });
+    this.element.querySelector('[data-action="save-settings"]')?.addEventListener("click", async () => {
+      try {
+        await this.saveSettings();
+        ui.notifications.info("FoundryGPT settings saved.");
+      } catch (error) {
+        console.error("FoundryGPT | Settings save failed", error);
+        ui.notifications.error(`FoundryGPT settings could not be saved: ${error.message}`);
+      }
     });
   }
 
-  static async onSubmit(event, form, formData) {
-    event.preventDefault?.();
-    const data = formData.object;
-    const lists = FoundryGPTCore.parseTemplateJson(data.lists);
-    await game.settings.set(MODULE_ID, "textApiKey", data.textApiKey ?? "");
-    await game.settings.set(MODULE_ID, "textModel", data.textModel);
-    await game.settings.set(MODULE_ID, "imageApiKey", data.imageApiKey ?? "");
-    await game.settings.set(MODULE_ID, "imageModel", data.imageModel);
-    await game.settings.set(MODULE_ID, "advancedImage", Boolean(data.advancedImage));
-    await game.settings.set(MODULE_ID, "randomContext", Boolean(data.randomContext));
-    await game.settings.set(MODULE_ID, "autoNotetaking", Boolean(data.autoNotetaking));
-    await game.settings.set(MODULE_ID, "contextWeight", Number(data.contextWeight));
+  async saveSettings() {
+    const value = name => this.element.querySelector(`[name="${CSS.escape(name)}"]`)?.value ?? "";
+    const checked = name => this.element.querySelector(`[name="${CSS.escape(name)}"]`)?.checked ?? false;
+    const lists = FoundryGPTCore.parseTemplateJson(value("lists"));
+    await game.settings.set(MODULE_ID, "textApiKey", value("textApiKey").trim());
+    await game.settings.set(MODULE_ID, "textModel", value("textModel"));
+    await game.settings.set(MODULE_ID, "imageApiKey", value("imageApiKey").trim());
+    await game.settings.set(MODULE_ID, "imageModel", value("imageModel"));
+    await game.settings.set(MODULE_ID, "advancedImage", true);
+    await game.settings.set(MODULE_ID, "randomContext", checked("randomContext"));
+    await game.settings.set(MODULE_ID, "autoNotetaking", checked("autoNotetaking"));
+    await game.settings.set(MODULE_ID, "contextWeight", Number(value("contextWeight")));
     for (const theme of [...new Set(Object.values(lists).map(list => list.theme))]) {
-      const themeEnabled = Boolean(data[`theme_${theme}`]);
+      const themeEnabled = checked(`theme_${theme}`);
       for (const list of Object.values(lists)) {
         if (list.theme === theme) list.enabled = themeEnabled;
       }
@@ -284,7 +322,7 @@ async function importCompendiumLists() {
 function providerFromSettings() {
   const textKey = game.settings.get(MODULE_ID, "textApiKey");
   const imageKey = game.settings.get(MODULE_ID, "advancedImage")
-    ? game.settings.get(MODULE_ID, "imageApiKey")
+    ? game.settings.get(MODULE_ID, "imageApiKey")?.trim() || textKey
     : textKey;
   return new FoundryGPTProvider({
     textApiKey: textKey,
@@ -461,7 +499,7 @@ function registerSettings() {
     ["textApiKey", { scope: "client", config: false, type: String, default: "" }],
     ["textModel", { scope: "client", config: false, type: String, default: "gpt-4.1-mini" }],
     ["imageApiKey", { scope: "client", config: false, type: String, default: "" }],
-    ["imageModel", { scope: "client", config: false, type: String, default: "gpt-image-1" }],
+    ["imageModel", { scope: "client", config: false, type: String, default: DEFAULT_IMAGE_MODEL }],
     ["advancedImage", { scope: "client", config: false, type: Boolean, default: false }],
     ["randomContext", { scope: "world", config: false, type: Boolean, default: false }],
     ["autoNotetaking", { scope: "world", config: false, type: Boolean, default: false }],
@@ -485,6 +523,11 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
+  const imageModel = game.settings.get(MODULE_ID, "imageModel");
+  if (RETIRED_IMAGE_MODELS.has(imageModel)) {
+    await game.settings.set(MODULE_ID, "imageModel", DEFAULT_IMAGE_MODEL);
+    ui.notifications.info(`FoundryGPT: ${imageModel} has been retired. Image model changed to GPT-Image-2.6 Sunburst; review the model and pricing in settings.`);
+  }
   if (!game.settings.get(MODULE_ID, "listsImported")) {
     await loadCompendiumLists();
   }

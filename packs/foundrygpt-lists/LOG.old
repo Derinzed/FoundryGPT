@@ -1,0 +1,15 @@
+2026/12/19-23:08:40.069 3e0e8 Recovering log #4
+2026/12/19-23:08:40.076 3e0e8 Delete type=0 #4
+2026/12/19-23:08:40.077 3e0e8 Delete type=3 #2
+2026/12/19-23:20:41.912 32db0 Level-0 table #9: started
+2026/12/19-23:20:41.912 32db0 Level-0 table #9: 1535 bytes OK
+2026/12/19-23:20:41.912 32db0 Delete type=0 #7
+2026/12/19-23:20:41.921 32db0 Manual compaction at level-0 from '!journal!fgptItemLists001' @ 72057594037927935 : 1 .. '!journal.pages!fgptSciFiLists01.mO1zHAeBPURzI6FD' @ 0 : 0; will stop at (end)
+2026/12/19-23:20:41.921 32db0 Manual compaction at level-1 from '!journal!fgptItemLists001' @ 72057594037927935 : 1 .. '!journal.pages!fgptSciFiLists01.mO1zHAeBPURzI6FD' @ 0 : 0; will stop at '!journal.pages!fgptQuestPage001' @ 21 : 0
+2026/12/19-23:20:41.921 32db0 Compacting 1@1 + 1@2 files
+2026/12/19-23:20:41.927 32db0 Generated table #10@1: 16 keys, 6984 bytes
+2026/12/19-23:20:41.927 32db0 Compacted 1@1 + 1@2 files => 6984 bytes
+2026/12/19-23:20:41.928 32db0 compacted to: files[ 0 0 1 0 0 0 0 ]
+2026/12/19-23:20:41.928 32db0 Delete type=2 #5
+2026/12/19-23:20:41.928 32db0 Delete type=2 #9
+2026/12/19-23:20:41.928 32db0 Manual compaction at level-1 from '!journal.pages!fgptQuestPage001' @ 21 : 0 .. '!journal.pages!fgptSciFiLists01.mO1zHAeBPURzI6FD' @ 0 : 0; will stop at (end)

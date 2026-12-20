@@ -1,14 +1,16 @@
-<form class="foundrygpt-app">
+<div class="foundrygpt-app">
   <fieldset>
     <legend>{{typeLabel}} Lists</legend>
     {{#each listRows}}
-      <label>
-        <span>
-          <input type="checkbox" name="{{key}}" {{#if enabled}}checked{{/if}}>
-          {{key}}
-        </span>
-        <textarea name="{{key}}_options" rows="2">{{options}}</textarea>
-      </label>
+      <fieldset>
+        <legend>{{label}}</legend>
+        {{#each options}}
+          <label>
+            <input type="checkbox" data-list-key="{{../key}}" data-option-index="{{index}}" {{#if enabled}}checked{{/if}}>
+            {{value}}
+          </label>
+        {{/each}}
+      </fieldset>
     {{/each}}
   </fieldset>
   <label>
@@ -17,6 +19,6 @@
   </label>
   <div class="foundrygpt-actions">
     <button type="button" data-action="save-template"><i class="fas fa-bookmark"></i> Save Template</button>
-    <button type="submit"><i class="fas fa-wand-magic-sparkles"></i> Generate</button>
+    <button type="button" data-action="generate"><i class="fas fa-wand-magic-sparkles"></i> Generate</button>
   </div>
-</form>
+</div>

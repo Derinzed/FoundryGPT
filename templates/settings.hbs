@@ -1,4 +1,4 @@
-<form class="foundrygpt-app">
+<div class="foundrygpt-app">
   <fieldset>
     <legend>Default Settings</legend>
     <label>
@@ -12,6 +12,18 @@
           <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
         {{/each}}
       </select>
+    </label>
+    <label>
+      Image Model
+      <select name="imageModel">
+        {{#each imageModels}}
+          <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+        {{/each}}
+      </select>
+    </label>
+    <label>
+      Image API Key (optional; leave blank to use the text API key)
+      <input type="password" name="imageApiKey" value="{{imageApiKey}}" autocomplete="off">
     </label>
   </fieldset>
   <fieldset>
@@ -34,22 +46,6 @@
     <summary>Advanced</summary>
     <fieldset>
       <label>
-        Use a separate image model
-        <input type="checkbox" name="advancedImage" {{#if advancedImage}}checked{{/if}}>
-      </label>
-      <label>
-        Image API Key
-        <input type="password" name="imageApiKey" value="{{imageApiKey}}" autocomplete="off">
-      </label>
-      <label>
-        Image Model
-        <select name="imageModel">
-          {{#each imageModels}}
-            <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
-          {{/each}}
-        </select>
-      </label>
-      <label>
         Query random actors, items, scenes, and journals for context
         <input type="checkbox" name="randomContext" {{#if randomContext}}checked{{/if}}>
       </label>
@@ -64,6 +60,6 @@
     </fieldset>
   </details>
   <div class="foundrygpt-actions">
-    <button type="submit"><i class="fas fa-save"></i> Save Settings</button>
+    <button type="button" data-action="save-settings"><i class="fas fa-save"></i> Save Settings</button>
   </div>
-</form>
+</div>
