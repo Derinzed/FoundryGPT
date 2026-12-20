@@ -1,0 +1,11 @@
+{
+  "FOUNDRYGPT": {
+    "Title": "FoundryGPT",
+    "Settings": "FoundryGPT Settings",
+    "GenerateScene": "Generate Scene",
+    "GenerateNpc": "Generate NPC",
+    "GenerateItem": "Generate Item",
+    "GenerateQuest": "Generate Quest",
+    "ChatWith": "Chat with"
+  }
+}

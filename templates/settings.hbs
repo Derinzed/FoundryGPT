@@ -1,0 +1,69 @@
+<form class="foundrygpt-app">
+  <fieldset>
+    <legend>Default Settings</legend>
+    <label>
+      Text API Key
+      <input type="password" name="textApiKey" value="{{textApiKey}}" autocomplete="off">
+    </label>
+    <label>
+      Text Model
+      <select name="textModel">
+        {{#each textModels}}
+          <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+        {{/each}}
+      </select>
+    </label>
+  </fieldset>
+  <fieldset>
+    <legend>List Themes</legend>
+    {{#each themes}}
+      <label>
+        <input type="checkbox" name="theme_{{name}}" {{#if enabled}}checked{{/if}}>
+        {{name}}
+      </label>
+    {{/each}}
+  </fieldset>
+  <fieldset>
+    <legend>Generation Lists (JSON)</legend>
+    <textarea name="lists" rows="16">{{lists}}</textarea>
+    <button type="button" data-action="import-lists">
+      <i class="fas fa-file-import"></i> Import Lists from Compendium
+    </button>
+  </fieldset>
+  <details>
+    <summary>Advanced</summary>
+    <fieldset>
+      <label>
+        Use a separate image model
+        <input type="checkbox" name="advancedImage" {{#if advancedImage}}checked{{/if}}>
+      </label>
+      <label>
+        Image API Key
+        <input type="password" name="imageApiKey" value="{{imageApiKey}}" autocomplete="off">
+      </label>
+      <label>
+        Image Model
+        <select name="imageModel">
+          {{#each imageModels}}
+            <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+          {{/each}}
+        </select>
+      </label>
+      <label>
+        Query random actors, items, scenes, and journals for context
+        <input type="checkbox" name="randomContext" {{#if randomContext}}checked{{/if}}>
+      </label>
+      <label>
+        Automated notetaking
+        <input type="checkbox" name="autoNotetaking" {{#if autoNotetaking}}checked{{/if}}>
+      </label>
+      <label>
+        Context weight (0-100)
+        <input type="range" name="contextWeight" min="0" max="100" value="{{contextWeight}}">
+      </label>
+    </fieldset>
+  </details>
+  <div class="foundrygpt-actions">
+    <button type="submit"><i class="fas fa-save"></i> Save Settings</button>
+  </div>
+</form>

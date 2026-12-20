@@ -12,6 +12,8 @@ The user should be allowed to create custom list templates, meaning if a user re
 
 All lists must be modifieable and saveable client side in the module's settings menu
 
+All FoundryGPT list definitions shall be stored as JournalEntries in a Foundry VTT compendium supplied by the module.  The built-in compendium shall contain fully defined list journals, organized for scene, NPC, item, quest, fantasy, and sci-fi generation.  Users shall be able to import those journal entries into their world and modify or extend the imported copies; imported modifications shall be saved client-side with the module settings.  The original compendium journals shall remain read-only module-owned definitions and shall not be overwritten by local edits.
+
 Lists must be able to be enabed/disabled in the settings menu
 
 The lists must be grouped into themes, that can be quickly enabled or disabled based on theme (Fantasy, Sci-Fi) in the settings menu

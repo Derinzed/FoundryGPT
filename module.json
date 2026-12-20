@@ -1,0 +1,55 @@
+{
+  "id": "FoundryGPT",
+  "title": "FoundryGPT",
+  "description": "Opt-in AI-assisted scene, NPC, item, quest, and conversation generation for Foundry VTT.",
+  "version": "1.0.0",
+  "compatibility": {
+    "minimum": "13",
+    "verified": "13",
+    "maximum": "13"
+  },
+  "authors": [
+    {
+      "name": "Derinzed"
+    }
+  ],
+  "esmodules": [
+    "scripts/foundrygpt.js"
+  ],
+  "styles": [
+    "styles/foundrygpt.css"
+  ],
+  "languages": [
+    {
+      "lang": "en",
+      "name": "English",
+      "path": "lang/en.json"
+    }
+  ],
+  "packs": [
+    {
+      "name": "foundrygpt-lists",
+      "label": "FoundryGPT Generation Lists",
+      "path": "packs/foundrygpt-lists.db",
+      "type": "JournalEntry",
+      "ownership": {
+        "PLAYER": "NONE",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
+      "name": "foundrygpt-macros",
+      "label": "FoundryGPT Macros",
+      "path": "packs/foundrygpt-macros.db",
+      "type": "Macro",
+      "ownership": {
+        "PLAYER": "OBSERVER",
+        "ASSISTANT": "OWNER"
+      }
+    }
+  ],
+  "socket": false,
+  "url": "",
+  "manifest": "",
+  "download": ""
+}

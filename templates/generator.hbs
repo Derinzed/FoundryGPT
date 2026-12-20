@@ -1,0 +1,22 @@
+<form class="foundrygpt-app">
+  <fieldset>
+    <legend>{{typeLabel}} Lists</legend>
+    {{#each listRows}}
+      <label>
+        <span>
+          <input type="checkbox" name="{{key}}" {{#if enabled}}checked{{/if}}>
+          {{key}}
+        </span>
+        <textarea name="{{key}}_options" rows="2">{{options}}</textarea>
+      </label>
+    {{/each}}
+  </fieldset>
+  <label>
+    User Override
+    <textarea name="override" placeholder="Optional text to add to this generation"></textarea>
+  </label>
+  <div class="foundrygpt-actions">
+    <button type="button" data-action="save-template"><i class="fas fa-bookmark"></i> Save Template</button>
+    <button type="submit"><i class="fas fa-wand-magic-sparkles"></i> Generate</button>
+  </div>
+</form>
