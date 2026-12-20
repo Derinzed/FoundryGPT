@@ -38,6 +38,16 @@
       }
     },
     {
+      "name": "foundrygpt-location-lists",
+      "label": "FoundryGPT Location Lists",
+      "path": "packs/foundrygpt-location-lists",
+      "type": "JournalEntry",
+      "ownership": {
+        "PLAYER": "NONE",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
       "name": "foundrygpt-macros",
       "label": "FoundryGPT Macros",
       "path": "packs/foundrygpt-macros.db",

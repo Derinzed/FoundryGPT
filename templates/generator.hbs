@@ -1,6 +1,29 @@
 <div class="foundrygpt-app">
+  <label>
+    Saved template
+    <select name="template">
+      <option value="">Current selections</option>
+      {{#each templates}}
+        <option value="{{name}}" {{#if selected}}selected{{/if}}>{{name}}</option>
+      {{/each}}
+    </select>
+  </label>
+  {{#each generatorOptions}}
+    <label>
+      {{label}}
+      <select name="option-{{id}}" data-generator-option="{{id}}">
+        {{#each choices}}
+          <option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>
+        {{/each}}
+      </select>
+    </label>
+    {{#if missing}}<p>No enabled options. Import or enable the required list in settings.</p>{{/if}}
+  {{/each}}
   <fieldset>
     <legend>{{typeLabel}} Lists</legend>
+    {{#unless listRows.length}}
+      <p>No enabled lists are available. Import lists or enable a theme in FoundryGPT settings.</p>
+    {{/unless}}
     {{#each listRows}}
       <fieldset>
         <legend>{{label}}</legend>
@@ -15,7 +38,7 @@
   </fieldset>
   <label>
     User Override
-    <textarea name="override" placeholder="Optional text to add to this generation"></textarea>
+    <textarea name="override" placeholder="Optional text to add to this generation">{{override}}</textarea>
   </label>
   <div class="foundrygpt-actions">
     <button type="button" data-action="save-template"><i class="fas fa-bookmark"></i> Save Template</button>

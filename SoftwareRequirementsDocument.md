@@ -6,15 +6,17 @@ FoundryGPT should be a module bringing AI support and aid to the FoundryVTT syst
 After installing the module, the user should go to the settings and select the AI model they wish to use, and provide a valid API key. the module should own valid models as a drop down, but the API key should be saved client side as a setting.
 
 ## 2: Lists and Generation Selections
-The module should allow for different kinds of generations (outlined below), but in every case the generation should be guided using list of options, that can each be toggled on and off. These lists should work together to create a single prompt (by the model randomly selecting one or more options from each list), to create a prompt. For example, an NPC may have several lists: Race, Gender, Class.  Each list will have multiple options.  the module will then select from the options that are ENABLED to be used in the prompt.  We should not ask the user to provide text to generate, though there should be the option in each type of generation to allow a user override where they can add text.
+The module should allow for different kinds of generations (outlined below), guided by lists of options that can each be toggled on and off. Each generation type shall have a standard prompt with slots for its relevant lists. The module shall use conventional randomness to fill each slot from enabled options, omit slots with no enabled options, and include enabled custom lists as additional details. User override text is optional.
 
-The user should be allowed to create custom list templates, meaning if a user removes several checkmarks from a list, they may save that to a template, for use later.
+The user shall be able to save named, client-cached templates containing a generator's options, override, and individual list selections. Each generator shall offer a dropdown of its saved templates, and loading one shall restore those selections without replacing list definitions.
 
 All lists must be modifieable and saveable client side in the module's settings menu
 
-Generation windows shall render every list option as an individual checkbox.  Unchecked options shall be excluded from deterministic selection; checked options shall remain eligible.  List-level enablement shall determine whether a list is available, while option-level checkboxes determine whether individual values may be selected.  Saving settings or generating content shall use explicit ApplicationV2 click handlers and shall not depend on nested forms.
+Generation windows shall show only enabled lists, with readable list names and an individual checkbox for each option. Unchecked options shall be excluded from selection; checked options shall remain eligible. List-level and theme enablement shall determine whether a list is available. Saving settings or generating content shall use explicit ApplicationV2 click handlers and shall not depend on nested forms.
 
-All FoundryGPT list definitions shall be stored as JournalEntries in a Foundry VTT compendium supplied by the module.  The built-in compendium shall contain fully defined list journals, organized for scene, NPC, item, quest, fantasy, and sci-fi generation.  Users shall be able to import those journal entries into their world and modify or extend the imported copies; imported modifications shall be saved client-side with the module settings.  The original compendium journals shall remain read-only module-owned definitions and shall not be overwritten by local edits.
+FoundryGPT shall supply fully defined list journals in compendiums, organized for scene, location, NPC, item, quest, fantasy, and sci-fi generation. Users can import journals into their world to edit them. A separate explicit settings action shall import selected world journals or bundled compendiums into a client-side cache; generators shall use that cache, not read journals directly. Imports shall preserve unrelated cached lists and confirm before replacing matching definitions. Journal changes shall not affect generation until reimported, and cache edits shall not overwrite journals.
+
+Settings shall provide an advanced generator creator/editor. A definition shall contain a base prompt, user options, list bindings with optional conditions based on options, and a create-only output rule for a scene, actor, item, or journal. Users shall be able to edit and launch built-in and custom definitions. No arbitrary document update or code execution rule shall be supported.
 
 Lists must be able to be enabed/disabled in the settings menu
 
@@ -26,11 +28,15 @@ All generations should have a dedicated window for its respective type of genera
 
 The system should have an option in the settings, allowing it to query random actors, items, scenes, and journals to add as context to future generations.
 
+When generating content with campaign notes or other documents as references, the model shall create new content rather than recreate a source. It may use only one abstract hook across all references combined, and shall not copy source names, wording, identifiable entities, plots, or visual designs. If no usable hook exists, it shall use none. NPC conversations shall continue to portray the chosen actor.
+
 ## 3: Scene Generation
 The module should come with a macro, within a compendium, that can be added to the hotbar. This macro should allow a new Scene to be generated. The generator should create an image that accurately reflects the scene.  There should be options for World, region, city, location. and more lists for specific details of those. The module should save the generated image locally, and add a new scene with it set as background with no padding.
 
+The scene generator shall let the user choose a world, region, city, or location scale. Location shall additionally offer a list-backed category such as building, ship, or outdoor location, and show only lists applicable to the selected category. Both text and image prompts shall specify an overhead TTRPG map at the selected scale: a world map, regional map, city map, or playable location battlemap. NPC and item image prompts shall instead explicitly request a character and an item, respectively. Generation prompts shall use the selected generation type's lists and shared lists, not lists belonging exclusively to other types.
+
 ## 4: NPC Generation
-The module should have another macro for NPC generation.  The generator should create an actor, create an image for the actor, add a token using the image, and a description for that NPC.  The appropriate lists should be created.
+The module should have another macro for NPC generation. The generator shall create an actor with a portrait, a prototype token using the image, and generated description text. The description shall be stored in a module flag and appended to the system-specific actor notes field when configured; absence of a configured field shall be reported.
 
 ## 5: Item Generation
 The module should have another macro for item generation. Items should create images, and descriptions based on the list selections
@@ -39,7 +45,7 @@ The module should have another macro for item generation. Items should create im
 the module should have a macro that generates quest and storylines. The quests should be written and saved to a new journal. 
 
 ## 7: NPC chatting
-The user should be able to right click on an NPC, and select "Chat with". This should start a conversation, using Foundry's already existing text menu with the actor. the model should consume the actor's description and information as context for the chatting.  The conversation ends when the user selects an "End Conversation" button.
+The user should be able to right click on an NPC, and select "Chat with". This should start a conversation with the actor. The model should consume the actor's description and information as context for the chatting. Each completed exchange shall be appended to the actor's existing notes through a user-configured system field path, preserving prior contents. Invalid paths or insufficient permissions shall be reported. The conversation ends when the user selects an "End Conversation" button. The module shall not replace or modify actor sheets apart from adding a chat control.
 
 ## 8: Automated Notetaking
 The module should take key things and add them to the FoundryGPTContext journal. This should be allowed to be disabled in the settings. It should also have a setting controlled weight, as to how much power the journal context has over future generations.

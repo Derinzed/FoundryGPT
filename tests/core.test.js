@@ -49,15 +49,70 @@ test("chooseOption uses only enabled list options", () => {
   assert.equal(selected, "B");
 });
 
-test("buildPrompt adds deterministic selections and override", () => {
+test("buildPrompt fills standard slots with enabled selections and an override", () => {
   const lists = {
-    race: { enabled: true, options: ["Elf"] },
-    gender: { enabled: true, options: ["Woman"] }
+    npcRace: { enabled: true, options: ["Elf", "Dwarf"], disabledOptions: ["Dwarf"] },
+    npcGender: { enabled: true, options: ["Woman"] },
+    npcClass: { enabled: false, options: ["Mage"] }
   };
   const prompt = FoundryGPTCore.buildPrompt("npc", lists, "scarred", () => 0);
-  assert.match(prompt, /race: Elf/);
-  assert.match(prompt, /gender: Woman/);
-  assert.match(prompt, /scarred/);
+  assert.match(prompt, /Create a system-neutral non-player character/);
+  assert.match(prompt, /Ancestry: Elf\./);
+  assert.match(prompt, /Gender: Woman\./);
+  assert.match(prompt, /User override: scarred/);
+  assert.doesNotMatch(prompt, /Dwarf|Mage|\{npcClass\}/);
+});
+
+test("generation prompts exclude other types' lists but retain shared lists", () => {
+  const lists = {
+    sceneWorld: { enabled: true, options: ["Fantasy"] },
+    npcRace: { enabled: true, options: ["Elf"] },
+    itemType: { enabled: true, options: ["Sword"] },
+    sciTech: { enabled: true, options: ["Robots"] },
+    customList: { enabled: true, options: ["Shared"] }
+  };
+  const prompt = FoundryGPTCore.buildPrompt("scene", lists, "", () => 0);
+  assert.match(prompt, /Setting genre: Fantasy/);
+  assert.match(prompt, /Technology: Robots/);
+  assert.match(prompt, /Custom List: Shared/);
+  assert.doesNotMatch(prompt, /Ancestry:|Item type:/);
+  assert.deepEqual(Object.keys(FoundryGPTCore.listsForType("npc", lists)), ["npcRace", "sciTech", "customList"]);
+});
+
+test("each generation type uses its own prompt template and omits empty slots", () => {
+  const lists = {
+    sceneLocation: { enabled: true, options: ["Cavern"] },
+    npcClass: { enabled: true, options: ["Ranger"] },
+    itemMaterial: { enabled: true, options: ["Silver"] },
+    questObjective: { enabled: true, options: ["Rescue a prisoner"] },
+    sciTech: { enabled: false, options: ["Robots"] }
+  };
+  for (const [type, intro, detail] of [
+    ["scene", /tabletop role-playing game map/, /Location type: Cavern/],
+    ["npc", /non-player character/, /Class or role: Ranger/],
+    ["item", /game item/, /Material: Silver/],
+    ["quest", /quest/, /Objective: Rescue a prisoner/]
+  ]) {
+    const prompt = FoundryGPTCore.buildPrompt(type, lists, "", () => 0);
+    assert.match(prompt, intro);
+    assert.match(prompt, detail);
+    assert.doesNotMatch(prompt, /Robots|\{[^}]+\}/);
+  }
+});
+
+test("prompt slots use the random choice rather than listing possible options", () => {
+  const prompt = FoundryGPTCore.buildPrompt("scene", {
+    sceneLocation: { enabled: true, options: ["Forest", "Cavern"] }
+  }, "", () => 0.9);
+  assert.match(prompt, /Location type: Cavern/);
+  assert.doesNotMatch(prompt, /Forest/);
+});
+
+test("list labels use readable built-in names and custom labels", () => {
+  assert.equal(FoundryGPTCore.listLabel("sceneWorld"), "Setting Genre");
+  assert.equal(FoundryGPTCore.listLabel("npcRace"), "Ancestry");
+  assert.equal(FoundryGPTCore.listLabel("customList"), "Custom List");
+  assert.equal(FoundryGPTCore.listLabel("customList", { label: "My list" }), "My list");
 });
 
 test("theme toggle updates only matching lists", () => {

@@ -1,4 +1,203 @@
+const LIST_LABELS = {
+  sceneWorld: "Setting Genre",
+  sceneRegion: "Region",
+  sceneLocation: "Surrounding Setting",
+  sceneSettlement: "Settlement Type",
+  sceneTerrain: "Terrain",
+  sceneTime: "Time of Day",
+  sceneWeather: "Weather",
+  sceneMood: "Atmosphere",
+  npcRace: "Ancestry",
+  npcGender: "Gender",
+  npcAge: "Age",
+  npcClass: "Class or Role",
+  npcBackground: "Background",
+  npcPersonality: "Personality",
+  npcMotivation: "Motivation",
+  npcAppearance: "Appearance",
+  itemType: "Item Type",
+  itemMaterial: "Material",
+  itemQuality: "Quality",
+  itemRarity: "Rarity",
+  itemPower: "Power",
+  itemAge: "Age",
+  questType: "Quest Type",
+  questObjective: "Objective",
+  questAntagonist: "Antagonist",
+  questLocation: "Location",
+  questComplication: "Complication",
+  questReward: "Reward",
+  questTone: "Tone",
+  sciWorld: "Sci-Fi Setting",
+  sciLocation: "Sci-Fi Location",
+  sciTech: "Technology",
+  sciFaction: "Faction",
+  sciThreat: "Threat"
+};
+
+const SHARED_SLOTS = [
+  "Sci-fi setting: {sciWorld}.",
+  "Sci-fi location: {sciLocation}.",
+  "Technology: {sciTech}.",
+  "Faction: {sciFaction}.",
+  "Threat: {sciThreat}."
+];
+
+const PROMPT_TEMPLATES = {
+  scene: [
+    "Design a tabletop role-playing game map using these selected details.",
+    "Setting genre: {sceneWorld}.",
+    "Region: {sceneRegion}.",
+    "Location type: {sceneLocation}.",
+    "Settlement type: {sceneSettlement}.",
+    "Terrain: {sceneTerrain}.",
+    "Time of day: {sceneTime}.",
+    "Weather: {sceneWeather}.",
+    "Atmosphere: {sceneMood}.",
+    ...SHARED_SLOTS
+  ],
+  npc: [
+    "Create a system-neutral non-player character using these selected details.",
+    "Ancestry: {npcRace}.",
+    "Gender: {npcGender}.",
+    "Age: {npcAge}.",
+    "Class or role: {npcClass}.",
+    "Background: {npcBackground}.",
+    "Personality: {npcPersonality}.",
+    "Motivation: {npcMotivation}.",
+    "Appearance: {npcAppearance}.",
+    ...SHARED_SLOTS
+  ],
+  item: [
+    "Create a system-neutral game item using these selected details.",
+    "Item type: {itemType}.",
+    "Material: {itemMaterial}.",
+    "Quality: {itemQuality}.",
+    "Rarity: {itemRarity}.",
+    "Power: {itemPower}.",
+    "Age: {itemAge}.",
+    ...SHARED_SLOTS
+  ],
+  quest: [
+    "Create a system-neutral quest using these selected details.",
+    "Quest type: {questType}.",
+    "Objective: {questObjective}.",
+    "Antagonist: {questAntagonist}.",
+    "Location: {questLocation}.",
+    "Complication: {questComplication}.",
+    "Reward: {questReward}.",
+    "Tone: {questTone}.",
+    ...SHARED_SLOTS
+  ]
+};
+
 export class FoundryGPTCore {
+  static defaultGenerators() {
+    const outputs = { scene: "scene", npc: "actor", item: "item", quest: "journal" };
+    return Object.fromEntries(Object.entries(PROMPT_TEMPLATES).map(([id, lines]) => {
+      const lists = lines.slice(1).map(prompt => ({ key: prompt.match(/\{([^}]+)\}/)[1], prompt }));
+      const options = id === "scene" ? [{
+        id: "sceneScale", label: "Scene scale", default: "location",
+        choices: ["world", "region", "city", "location"]
+      }, {
+        id: "locationKind", label: "Location type", sourceList: "sceneLocationKind",
+        when: { sceneScale: "location" }
+      }] : [];
+      if (id === "scene") {
+        const oldLocation = lists.find(binding => binding.key === "sceneLocation");
+        oldLocation.when = { sceneScale: "location" };
+        oldLocation.prompt = "Surrounding setting: {sceneLocation}.";
+        for (const [kind, key] of [["Building", "sceneBuildingType"], ["Ship", "sceneShipType"], ["Outdoor", "sceneOutdoorType"]]) {
+          lists.push({ key, prompt: `${kind} type: {${key}}.`, when: { sceneScale: "location", locationKind: kind } });
+        }
+      }
+      return [id, {
+        label: id === "npc" ? "NPC" : id[0].toUpperCase() + id.slice(1),
+        basePrompt: lines[0], options, lists, includeOtherLists: true,
+        output: { type: outputs[id] }
+      }];
+    }));
+  }
+
+  static validateGenerator(id, generator) {
+    if (!/^[a-z][a-z0-9_-]*$/.test(id) || ["__proto__", "constructor", "prototype"].includes(id)) throw new Error("Generator IDs must start with a lowercase letter and contain only lowercase letters, numbers, underscores, or hyphens.");
+    if (!generator || typeof generator !== "object" || typeof generator.label !== "string" || !generator.label.trim() || typeof generator.basePrompt !== "string" || !generator.basePrompt.trim()) throw new Error(`Generator "${id}" needs a label and basePrompt.`);
+    if (!["scene", "actor", "item", "journal"].includes(generator.output?.type)) throw new Error(`Generator "${id}" must create a scene, actor, item, or journal.`);
+    if (!Array.isArray(generator.options) || !Array.isArray(generator.lists)) throw new Error(`Generator "${id}" needs options and lists arrays.`);
+    const optionIds = new Set();
+    for (const option of generator.options) {
+      if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(option.id ?? "") || optionIds.has(option.id)) throw new Error(`Generator "${id}" has an invalid or duplicate option ID.`);
+      if (typeof option.label !== "string" || !option.label.trim()) throw new Error(`Option "${option.id}" needs a label.`);
+      if (option.sourceList) {
+        if (typeof option.sourceList !== "string") throw new Error(`Option "${option.id}" has an invalid source list.`);
+      } else if (!Array.isArray(option.choices) || !option.choices.length || option.choices.some(value => typeof value !== "string" || !value.trim())) {
+        throw new Error(`Option "${option.id}" needs non-empty string choices or a sourceList.`);
+      }
+      if (option.default !== undefined && (typeof option.default !== "string" || (!option.sourceList && !option.choices.includes(option.default)))) throw new Error(`Option "${option.id}" has an invalid default.`);
+      if (option.when && Object.keys(option.when).some(key => !optionIds.has(key))) throw new Error(`Option "${option.id}" may only depend on an earlier option.`);
+      optionIds.add(option.id);
+    }
+    const listKeys = new Set();
+    for (const binding of generator.lists) {
+      if (typeof binding.key !== "string" || !binding.key || typeof binding.prompt !== "string" || !binding.prompt.includes(`{${binding.key}}`)) throw new Error(`Generator "${id}" has an invalid list binding.`);
+      if (listKeys.has(binding.key)) throw new Error(`Generator "${id}" has duplicate list binding "${binding.key}".`);
+      listKeys.add(binding.key);
+    }
+    for (const entry of [...generator.options, ...generator.lists]) {
+      if (entry.when !== undefined && (!entry.when || typeof entry.when !== "object" || Array.isArray(entry.when) || Object.entries(entry.when).some(([key, value]) => !optionIds.has(key) || typeof value !== "string"))) throw new Error(`Generator "${id}" has an invalid option condition.`);
+    }
+    return generator;
+  }
+
+  static conditionMatches(when, options) {
+    return !when || Object.entries(when).every(([key, value]) => options[key] === value);
+  }
+
+  static optionChoices(option, lists) {
+    if (!option.sourceList) return option.choices;
+    const list = lists[option.sourceList];
+    if (!list?.enabled) return [];
+    const disabled = new Set(list.disabledOptions ?? []);
+    return (list.options ?? []).filter(value => typeof value === "string" ? !disabled.has(value) : value.enabled !== false && !disabled.has(value.value))
+      .map(value => typeof value === "string" ? value : value.value).filter(value => typeof value === "string" && value.trim());
+  }
+
+  static generatorLists(id, generator, lists, options) {
+    const bound = new Set(generator.lists.map(binding => binding.key));
+    const result = {};
+    for (const binding of generator.lists) {
+      if (this.conditionMatches(binding.when, options) && lists[binding.key]) result[binding.key] = lists[binding.key];
+    }
+    if (generator.includeOtherLists) {
+      for (const [key, list] of Object.entries(this.listsForType(id, lists))) {
+        if (!bound.has(key) && !generator.options.some(option => option.sourceList === key)) result[key] = list;
+      }
+    }
+    return result;
+  }
+
+  static buildGeneratorPrompt(id, generator, lists, options, override = "", rng = Math.random) {
+    const available = this.generatorLists(id, generator, lists, options);
+    const lines = [generator.basePrompt];
+    for (const option of generator.options) {
+      if (this.conditionMatches(option.when, options) && options[option.id]) lines.push(`${option.label}: ${options[option.id]}.`);
+    }
+    const used = new Set();
+    for (const binding of generator.lists) {
+      if (!available[binding.key]) continue;
+      used.add(binding.key);
+      const choice = this.chooseOption(available[binding.key], rng);
+      if (choice) lines.push(binding.prompt.replace(`{${binding.key}}`, () => choice));
+    }
+    for (const [key, list] of Object.entries(available)) {
+      if (used.has(key)) continue;
+      const choice = this.chooseOption(list, rng);
+      if (choice) lines.push(`${this.listLabel(key, list)}: ${choice}.`);
+    }
+    if (override?.trim()) lines.push(`User override: ${override.trim()}`);
+    return lines.join("\n");
+  }
+
   static defaultLists() {
     return {
       sceneWorld: { theme: "Fantasy", enabled: true, options: ["High fantasy", "Dark fantasy", "Sword and sorcery", "Folk fantasy", "Heroic fantasy", "Low fantasy"] },
@@ -63,19 +262,45 @@ export class FoundryGPTCore {
     return [option];
   }
 
+  static listsForType(type, lists) {
+    const types = ["scene", "npc", "item", "quest"];
+    return Object.fromEntries(Object.entries(lists ?? {}).filter(([key]) => {
+      const owner = types.find(candidate => key.startsWith(candidate));
+      return !owner || owner === type;
+    }));
+  }
+
+  static listLabel(key, list = {}) {
+    if (typeof list.label === "string" && list.label.trim()) return list.label.trim();
+    if (Object.hasOwn(LIST_LABELS, key)) return LIST_LABELS[key];
+    const label = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+    return label ? label[0].toUpperCase() + label.slice(1) : key;
+  }
+
   static buildPrompt(type, lists, override = "", rng = Math.random) {
+    if (!Object.hasOwn(PROMPT_TEMPLATES, type)) throw new Error(`Unknown generation type: ${type}`);
+    const relevant = this.listsForType(type, lists);
     const selections = {};
-    for (const [key, list] of Object.entries(lists ?? {})) {
-      if (list.theme && String(list.theme).toLowerCase() === "disabled") continue;
+    for (const [key, list] of Object.entries(relevant)) {
       const selection = this.chooseOption(list, rng);
       if (selection) selections[key] = selection;
     }
 
-    const details = Object.entries(selections)
-      .map(([key, value]) => `${key}: ${value}`)
-      .join("; ");
-    const overrideText = override?.trim() ? ` User override: ${override.trim()}` : "";
-    return `${type} generation. ${details}${overrideText}`;
+    const used = new Set();
+    const lines = PROMPT_TEMPLATES[type].flatMap(line => {
+      const match = line.match(/\{([A-Za-z0-9_]+)\}/);
+      if (!match) return [line];
+      const key = match[1];
+      used.add(key);
+      return Object.hasOwn(selections, key)
+        ? [line.replace(match[0], () => selections[key])]
+        : [];
+    });
+    for (const [key, value] of Object.entries(selections)) {
+      if (!used.has(key)) lines.push(`${this.listLabel(key, relevant[key])}: ${value}.`);
+    }
+    if (override?.trim()) lines.push(`User override: ${override.trim()}`);
+    return lines.join("\n");
   }
 
   static parseTemplateJson(value) {

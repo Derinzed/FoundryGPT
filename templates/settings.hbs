@@ -38,13 +38,27 @@
   <fieldset>
     <legend>Generation Lists (JSON)</legend>
     <textarea name="lists" rows="16">{{lists}}</textarea>
+    <label>
+      Import source
+      <select name="listSource">
+        <option value="compendiums">Bundled list compendiums</option>
+        {{#each journals}}
+          <option value="{{id}}">{{name}}</option>
+        {{/each}}
+      </select>
+    </label>
     <button type="button" data-action="import-lists">
-      <i class="fas fa-file-import"></i> Import Lists from Compendium
+      <i class="fas fa-file-import"></i> Import Lists into Cache
     </button>
   </fieldset>
   <details>
     <summary>Advanced</summary>
     <fieldset>
+      <label>
+        Actor notes field path
+        <input type="text" name="actorNotesPath" value="{{actorNotesPath}}" placeholder="e.g. system.details.biography.value">
+      </label>
+      <p>Enter the text field path used by your game system. NPC descriptions and conversations are appended there.</p>
       <label>
         Query random actors, items, scenes, and journals for context
         <input type="checkbox" name="randomContext" {{#if randomContext}}checked{{/if}}>
@@ -57,6 +71,36 @@
         Context weight (0-100)
         <input type="range" name="contextWeight" min="0" max="100" value="{{contextWeight}}">
       </label>
+    </fieldset>
+    <fieldset>
+      <legend>Generator Creator / Editor</legend>
+      <label>
+        Edit generator
+        <select name="generatorEditor">
+          {{#each generatorChoices}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+          <option value="__new" {{#if editor.isNew}}selected{{/if}}>Create new generator</option>
+        </select>
+      </label>
+      <label>Generator ID<input name="generatorId" value="{{editor.id}}" {{#unless editor.isNew}}readonly{{/unless}} placeholder="my_generator"></label>
+      <label>Name<input name="generatorLabel" value="{{editor.label}}"></label>
+      <label>Base prompt<textarea name="generatorPrompt">{{editor.basePrompt}}</textarea></label>
+      <label>
+        Create document
+        <select name="generatorOutput">
+          {{#each editor.outputs}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}
+        </select>
+      </label>
+      <label>System document type (optional)<input name="generatorDocumentType" value="{{editor.documentType}}" placeholder="e.g. npc"></label>
+      <label>Options (JSON)<textarea name="generatorOptions" rows="8">{{editor.options}}</textarea></label>
+      <label>List bindings and option conditions (JSON)<textarea name="generatorLists" rows="12">{{editor.lists}}</textarea></label>
+      <label><input type="checkbox" name="generatorOtherLists" {{#if editor.includeOtherLists}}checked{{/if}}> Include other compatible lists</label>
+      <p>Each list binding has a key and prompt containing its {key}; optional when conditions map option IDs to selected values. Options use choices or sourceList.</p>
+      <button type="button" data-action="save-generator"><i class="fas fa-save"></i> Save Generator</button>
+      <label>
+        Open generator
+        <select name="openGenerator">{{#each generatorChoices}}<option value="{{id}}">{{label}}</option>{{/each}}</select>
+      </label>
+      <button type="button" data-action="open-generator"><i class="fas fa-wand-magic-sparkles"></i> Open Generator</button>
     </fieldset>
   </details>
   <div class="foundrygpt-actions">
