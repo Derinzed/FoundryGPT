@@ -1,6 +1,6 @@
 # FoundryGPT
 
-FoundryGPT is an opt-in AI generation module for Foundry VTT 13. It is system-neutral and adds scene, NPC, item, quest, actor-chat, campaign-context, and automated-notetaking features.
+FoundryGPT is an opt-in AI generation module for Foundry VTT 13. It adds scene, NPC, item, quest, actor-chat, campaign-context, and automated-notetaking features. NPC stat building is provided through system adapters.
 
 ## Setup
 
@@ -8,7 +8,7 @@ FoundryGPT is an opt-in AI generation module for Foundry VTT 13. It is system-ne
 2. Enter a text API key and choose a text model.
 3. Choose an image model. Optionally enter a separate image API key; otherwise, the text key is used.
 4. Choose **Bundled list compendiums** under **Generation Lists** and click **Import Lists into Cache**. This is required before using the location generator.
-5. To save NPC descriptions and conversations in actors, enter your system's existing text field path under **Advanced > Actor notes field path**, for example `system.details.biography.value` if that field exists in your system.
+5. To show generated NPC descriptions and save conversations on actors, enter your system's existing text field paths under **Advanced > Actor description field path** and **Actor notes field path**. To find paths, run the **Find Actor Text Fields** world macro, choose an owned actor of the appropriate type, and copy the paths into settings. A selected token's actor appears first. Suggestions are based on field names, so confirm them for your system and actor type; expand the full list if needed.
 6. Click **Save Settings**. Optionally add campaign notes to the **FoundryGPTContext** journal.
 
 API keys, list caches, templates, and generator definitions are stored in client settings. On world load, the module creates its context journal and generation macros if they do not already exist.
@@ -19,16 +19,21 @@ OpenAI has retired `gpt-image-1` and `dall-e-3`. Existing selections of those mo
 
 ## Generating Content
 
-The module creates four world macros:
+The module creates these world macros:
 
 - Generate Scene
 - Generate NPC
 - Generate Item
 - Generate Quest
+- Find Actor Text Fields
 
 Each generator uses a type-specific prompt with slots filled by conventional randomness from enabled list options, not by the AI model. Disabled lists and themes are hidden; clear an individual checkbox to exclude that option. Custom lists can specify a `label` in their settings definition.
 
 For scenes, choose **World**, **Region**, **City**, or **Location** to request the corresponding overhead TTRPG map; locations use a playable battlemap. Location categories select the applicable building, ship, or outdoor list. NPC and item generation request character portraits and item images, respectively.
+
+The Pathfinder 2e NPC adapter targets PF2e 7.9.1. It requests core statistics, equipment, actions/feats, and spells, and creates PF2e NPC statistics and skill modifiers. Accessible Item compendiums are searched by exact, case-insensitive name, preferring PF2e system packs. Weapon attacks use PF2e's NPC attack conversion. Spells are placed in innate or focus spellcasting entries (rituals remain rituals); focus points and spell uses are set when applicable. Feats that have no matching action are converted into NPC actions with their description and action cost, but their feat-specific automated rules are not transferred. Missing items, failed searches, ambiguous matches, and feat conversions are reported; requested and missing names are stored in actor flags. Always review the NPC's statistics, actions, equipment, and spellcasting before play.
+
+Other systems, or PF2e actor types other than `npc`, receive only the portrait and description; no statistics or compendium items are generated. For PF2e, `system.details.publicNotes` and `system.details.privateNotes` are example description and notes paths; confirm paths with the field-finder macro.
 
 Use **Save Template** in a generator to cache its options, override text, and individual list selections; select the saved name from that generator's dropdown to restore them. Loading a template updates the corresponding selections in your client-side list cache. Templates do not replace the list definitions.
 
@@ -40,17 +45,21 @@ The **FoundryGPT Generation Lists** and **FoundryGPT Location Lists** compendium
 
 Generators read only the client-side cache, not the journals. Importing merges lists into the cache and asks before replacing matching keys; other cached lists remain untouched. Save or discard edits in the settings JSON before importing. Journals and compendiums are not changed by cache edits, and changing a journal has no effect until it is imported again.
 
+Lists can belong to multiple themes using, for example, `"themes": ["Fantasy", "Sci-Fi"]` in the journal or settings JSON. Existing single-theme `"theme": "Fantasy"` definitions remain supported. An enabled list is available if at least one of its themes is enabled; lists without themes are unaffected by theme toggles.
+
 ## Custom Generators
 
-Under **Advanced > Generator Creator / Editor**, select an existing generator or **Create new generator**. Provide an ID, name, base prompt, options, list bindings, and an output document type. Save the generator and open it using the adjacent dropdown. Existing built-in definitions provide examples.
+Under **Advanced > Generator Creator / Editor**, select an existing generator or **Create new generator**. Provide an ID, name, base prompt, text and image instructions, options, list bindings, and an output document type. Save the generator and open it using the adjacent dropdown. Existing built-in definitions provide examples. Existing saved definitions without the newer fields use the built-in defaults until edited.
 
 Options are a JSON array, for example `[{"id":"style","label":"Style","choices":["Ancient","Modern"],"default":"Ancient"}]`. Use `sourceList` instead of `choices` to populate an option from an enabled cached list. List bindings are a JSON array such as `[{"key":"itemType","prompt":"Item type: {itemType}.","when":{"style":"Ancient"}}]`. A `when` object can also conditionally display an option; it must reference earlier options. Enabled list values are randomly substituted into bindings. **Include other compatible lists** adds unbound compatible lists to the prompt.
 
-Output rules can only create a scene, actor, item, or journal. For actors and items, an optional system document type selects the subtype. Custom generators and templates are stored client-side.
+Text and image instructions support `{selectedPrompt}`, `{description}`, `{sceneScale}`, and `{sceneScaleDetail}`. The generated description is available to the image prompt; the scale placeholders apply to scenes. Scene scale descriptions are editable JSON keyed by the `sceneScale` option choices. Keep map-specific instructions if the output should be a usable map. Required NPC response and adapter instructions are added automatically.
+
+Output rules can only create a scene, actor, item, or journal. For actors and items, an optional system document type selects the subtype. Scene output rules accept `{"padding": 0, "grid": "square"}` (or `"gridless"`); journal rules accept `{"pageName": "Quest"}`. Actor and item rules are `{}`. These rules do not execute code or update arbitrary documents. Custom generators and templates are stored client-side.
 
 ## Chats
 
-Right-click an actor and choose **Chat with**, or use the actor-sheet header button. The conversation consumes the actor's description and optional campaign context. Configure a valid notes path first: each completed exchange is appended to that existing actor field without replacing its contents. **End Conversation** closes the chat. NPC generation also adds the portrait to the actor and prototype token, and appends the description to the configured notes field. Without a configured path, the description remains in the actor's FoundryGPT flag and the module warns that it is not shown in notes.
+Right-click an actor and choose **Chat with**, or use the actor-sheet header button. The conversation consumes the actor's description and optional campaign context. Configure a valid notes path first: each completed exchange is appended to that existing actor field without replacing its contents. **End Conversation** closes the chat. NPC generation adds the portrait to the actor and prototype token, writes the description to the configured description field, and appends it to the configured notes field. If both paths are the same, the description is appended once. Without a description path, the description remains in the actor's FoundryGPT flag and the module warns that it is not shown in the description field.
 
 ## Generated Files
 

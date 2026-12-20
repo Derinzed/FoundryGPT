@@ -11,8 +11,12 @@ test("scene generation sends text and image requests using the configured keys",
   let defaultImageModel;
   let packLoads = 0;
   const dialogs = [];
+  const dialogOptions = [];
   let confirm = true;
   const errors = [];
+  const warnings = [];
+  const itemPacks = [];
+  let npcPayload = { name: "NPC", description: "SCENE: A quiet forest", items: [] };
   const pack = {
     index: [{ _id: "lists" }],
     async getIndex() { packLoads += 1; },
@@ -33,6 +37,7 @@ test("scene generation sends text and image requests using the configured keys",
     lists: { sceneLocationKind: { enabled: true, options: ["Building", "Ship", "Outdoor"] } },
     generators: FoundryGPTCore.defaultGenerators(),
     templates: {},
+    actorDescriptionPath: "",
     actorNotesPath: "",
     contextWeight: 0,
     randomContext: false,
@@ -49,7 +54,7 @@ test("scene generation sends text and image requests using the configured keys",
         render() { return this; }
         async _onRender() {}
       }, HandlebarsApplicationMixin: base => class extends base {},
-      DialogV2: { wait: async () => dialogs.shift(), confirm: async () => confirm } } },
+      DialogV2: { wait: async options => { dialogOptions.push(options); return dialogs.shift(); }, confirm: async () => confirm } } },
       utils: {
         deepClone: value => structuredClone(value), escapeHTML: value => value,
         getProperty: (object, path) => path.split(".").reduce((value, key) => value?.[key], object)
@@ -58,6 +63,7 @@ test("scene generation sends text and image requests using the configured keys",
     Hooks: { once: (name, callback) => { callbacks[name] = callback; }, on: (name, callback) => { callbacks[name] = callback; } },
     game: {
       modules: { get: () => module },
+      system: { id: "test-system", title: "Test System", version: "2.0" },
       settings: {
         registerMenu: (_module, _key, options) => { settingsClass = options.type; },
         register: (_module, key, options) => {
@@ -66,13 +72,16 @@ test("scene generation sends text and image requests using the configured keys",
         get: (_module, key) => settings[key],
         set: async (_module, key, value) => { settings[key] = value; }
       },
-      packs: { get: id => id.endsWith("foundrygpt-location-lists") ? locationPack : pack },
+      packs: {
+        get: id => id.endsWith("foundrygpt-location-lists") ? locationPack : pack,
+        *[Symbol.iterator]() { yield* itemPacks; }
+      },
       journal: { find: () => ({ pages: [] }) },
       user: { isGM: false }
     },
     CSS: { escape: value => value },
     CONST: {
-      GRID_TYPES: { SQUARE: 1 },
+      GRID_TYPES: { SQUARE: 1, GRIDLESS: 0 },
       DOCUMENT_OWNERSHIP_LEVELS: { OBSERVER: 2 },
       JOURNAL_ENTRY_PAGE_FORMATS: { HTML: 1 }
     },
@@ -81,10 +90,12 @@ test("scene generation sends text and image requests using the configured keys",
       Item: { documentClass: { TYPES: ["equipment"] } }
     },
     Scene: { create: async () => {} },
-    Actor: { create: async () => {} },
+    Actor: { create: async data => ({ name: data.name, system: {} }) },
     Item: { create: async () => {} },
     JournalEntry: { create: async () => {} },
-    ui: { notifications: { info() {}, warn() {}, error: message => errors.push(message) } }
+    Macro: { create: async () => {} },
+    canvas: { tokens: { controlled: [] } },
+    ui: { notifications: { info() {}, warn: message => warnings.push(message), error: message => errors.push(message) } }
   };
   for (const [key, value] of Object.entries(globals)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, key);
@@ -97,9 +108,11 @@ test("scene generation sends text and image requests using the configured keys",
 
   const requests = [];
   t.mock.method(globalThis, "fetch", async (url, options) => {
-    requests.push({ url, authorization: options.headers.Authorization, body: JSON.parse(options.body) });
+    const body = JSON.parse(options.body);
+    requests.push({ url, authorization: options.headers.Authorization, body });
+    const isNpcPrompt = body.messages?.[1]?.content.includes("Game system:");
     return url.endsWith("/chat/completions")
-      ? Response.json({ choices: [{ message: { content: "SCENE: A quiet forest" } }] })
+      ? Response.json({ choices: [{ message: { content: isNpcPrompt ? JSON.stringify(npcPayload) : "SCENE: A quiet forest" } }] })
       : Response.json({ data: [{ b64_json: "dGVzdA==" }] });
   });
 
@@ -108,6 +121,15 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(defaultImageModel, "gpt-image-2.6-sunburst");
   await callbacks.ready();
   assert.equal(settings.imageModel, "gpt-image-2.6-sunburst");
+  const createdMacros = [];
+  globals.game.user.isGM = true;
+  globals.game.macros = { find: predicate => createdMacros.find(predicate) };
+  globals.Macro.create = async data => { createdMacros.push(data); };
+  await callbacks.ready();
+  await callbacks.ready();
+  assert.equal(createdMacros.length, 5);
+  assert.match(createdMacros.find(macro => macro.name === "Find Actor Text Fields").command, /api\.findActorTextFields/);
+  globals.game.user.isGM = false;
   settings.imageModel = "dall-e-3";
   await callbacks.ready();
   assert.equal(settings.imageModel, "gpt-image-2.6-sunburst");
@@ -147,6 +169,7 @@ test("scene generation sends text and image requests using the configured keys",
     imageApiKey: { value: "sk-new-image" },
     imageModel: { value: "gpt-image-2.6-sunburst" },
     lists: { value: JSON.stringify(settings.lists) },
+    actorDescriptionPath: { value: "  system.details.description.value  " },
     actorNotesPath: { value: "" },
     contextWeight: { value: "0" },
     randomContext: { checked: false },
@@ -154,6 +177,10 @@ test("scene generation sends text and image requests using the configured keys",
   };
   app.element = { querySelector: selector => fields[selector.match(/^\[name="(.*)"\]$/)?.[1]] };
   await app.saveSettings();
+  assert.equal(settings.actorDescriptionPath, "system.details.description.value");
+  assert.equal((await app._prepareContext()).actorDescriptionPath, "system.details.description.value");
+  settings.actorDescriptionPath = "";
+  fields.actorDescriptionPath.value = "";
   await module.api.generate("scene");
   const savedImageRequest = requests.splice(0)[1];
   assert.equal(savedImageRequest.authorization, "Bearer sk-new-image");
@@ -188,12 +215,30 @@ test("scene generation sends text and image requests using the configured keys",
     if (scale === "location") assert.match(image.body.prompt, /Surrounding setting: Cavern/);
     assert.doesNotMatch(image.body.prompt, /Cyberpunk|Ruins/);
   }
+  const sceneDefinition = structuredClone(settings.generators.scene);
+  let customScene;
+  globals.Scene.create = async data => { customScene = data; };
+  settings.generators.scene.textPrompt = "Custom text for {sceneScaleDetail}.";
+  settings.generators.scene.imagePrompt = "Custom image of {sceneScale}: {description}. {selectedPrompt}";
+  settings.generators.scene.output.sceneScales.city = "a floating city map";
+  settings.generators.scene.output.rules = { padding: 0.1, grid: "gridless" };
+  await module.api.generate("scene", "", { sceneScale: "city" });
+  const [customText, customImage] = requests.splice(0);
+  assert.match(customText.body.messages[1].content, /Custom text for a floating city map/);
+  assert.match(customImage.body.prompt, /Custom image of city: A quiet forest/);
+  assert.equal(customScene.padding, 0.1);
+  assert.equal(customScene.grid.type, 0);
+  settings.generators.scene = sceneDefinition;
   await assert.rejects(() => module.api.generate("scene", "", { sceneScale: "planetary" }), /Invalid choice for "Scene scale"/);
   assert.equal(requests.length, 0);
 
   await module.api.generate("npc");
   let [text, image] = requests.splice(0);
   assert.match(text.body.messages[1].content, /Ancestry: Elven character/);
+  assert.match(text.body.messages[0].content, /for the requested game system/);
+  assert.doesNotMatch(text.body.messages[0].content, /system-neutral/);
+  assert.match(text.body.messages[1].content, /Game system: Test System \(ID: test-system, version: 2\.0\)/);
+  assert.match(text.body.messages[1].content, /Do not generate statistics, equipment, spells, feats/);
   assert.doesNotMatch(text.body.messages[1].content, /Fantastic world|Magic sword/);
   assert.match(image.body.prompt, /character portrait of the NPC/);
   assert.match(image.body.prompt, /Ancestry: Elven character/);
@@ -266,6 +311,53 @@ test("scene generation sends text and image requests using the configured keys",
   await app.saveSettings();
   assert.equal(settings.lists.sciWorld.enabled, false);
   assert.equal(settings.lists.sciTech.enabled, false);
+
+  const oldLists = settings.lists;
+  settings.lists = {
+    sceneWorld: { theme: "Fantasy", enabled: true, options: ["Fantasy only"] },
+    sciWorld: { theme: "Sci-Fi", enabled: false, options: ["Sci-fi only"] },
+    sceneMood: { themes: ["Fantasy", "Sci-Fi"], enabled: true, options: ["Shared mood"] }
+  };
+  settings.themeStates = {};
+  assert.deepEqual((await app._prepareContext()).themes, [
+    { name: "Fantasy", enabled: true }, { name: "Sci-Fi", enabled: false }
+  ]);
+  fields.lists.value = JSON.stringify(settings.lists);
+  fields.theme_Fantasy.checked = false;
+  fields["theme_Sci-Fi"].checked = true;
+  await app.saveSettings();
+  assert.equal(settings.lists.sceneMood.enabled, true);
+  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneMood", "sciWorld"]);
+  await module.api.generate("scene", "", { sceneScale: "city" });
+  let multiThemePrompt = requests.splice(0)[0].body.messages[1].content;
+  assert.match(multiThemePrompt, /Shared mood/);
+  assert.match(multiThemePrompt, /Sci-fi only/);
+  assert.doesNotMatch(multiThemePrompt, /Fantasy only/);
+
+  fields.lists.value = JSON.stringify(settings.lists);
+  fields["theme_Sci-Fi"].checked = false;
+  await app.saveSettings();
+  assert.equal(settings.lists.sceneMood.enabled, false);
+  assert.deepEqual((await generator._prepareContext()).listRows, []);
+  await module.api.generate("scene", "", { sceneScale: "city" });
+  multiThemePrompt = requests.splice(0)[0].body.messages[1].content;
+  assert.doesNotMatch(multiThemePrompt, /Shared mood|Sci-fi only|Fantasy only/);
+
+  settings.lists.sceneLocationKind = { themes: ["Fantasy", "Sci-Fi"], enabled: true, options: ["Building"] };
+  await assert.rejects(() => module.api.generate("scene", "", { sceneScale: "location" }), /No enabled choices/);
+  assert.equal(requests.length, 0);
+
+  fields.lists.value = JSON.stringify(settings.lists);
+  fields.theme_Fantasy.checked = true;
+  await app.saveSettings();
+  assert.equal(settings.lists.sceneMood.enabled, true);
+  assert.deepEqual((await app._prepareContext()).themes, [
+    { name: "Fantasy", enabled: true }, { name: "Sci-Fi", enabled: false }
+  ]);
+  assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneWorld", "sceneMood"]);
+  settings.lists = oldLists;
+  settings.themeStates = { Fantasy: true, "Sci-Fi": false };
+  fields.theme_Fantasy.checked = true;
 
   settings.listsImported = false;
   settings.listsInitialized = false;
@@ -345,6 +437,9 @@ test("scene generation sends text and image requests using the configured keys",
     generatorId: { value: "lore" }, generatorLabel: { value: "Lore" },
     generatorPrompt: { value: "Create a legend." }, generatorOptions: { value: "[]" },
     generatorLists: { value: "[]" }, generatorOutput: { value: "journal" },
+    generatorTextPrompt: { value: "Return JSON with title and description fields." },
+    generatorImagePrompt: { value: "Create an illustration. {description}" },
+    generatorSceneScales: { value: "{}" }, generatorOutputRules: { value: '{"pageName":"Legends"}' },
     generatorDocumentType: { value: "" }, generatorOtherLists: { checked: false },
     lists: { name: "lists", value: JSON.stringify(settings.lists) },
     textApiKey: { name: "textApiKey", value: "unsaved-key" },
@@ -364,6 +459,7 @@ test("scene generation sends text and image requests using the configured keys",
   await app._onRender({}, {});
   await settingHandlers['[data-action="save-generator"]']();
   assert.equal(settings.generators.lore.output.type, "journal");
+  assert.equal(settings.generators.lore.imagePrompt, "Create an illustration. {description}");
   assert.equal(app.settingsDraft.fields.textApiKey.value, "unsaved-key");
   editorFields.textApiKey.value = "reset";
   await app._onRender({}, {});
@@ -372,8 +468,9 @@ test("scene generation sends text and image requests using the configured keys",
   let createdJournal;
   globals.JournalEntry.create = async data => { createdJournal = data; return data; };
   await module.api.generate("lore");
-  requests.splice(0);
-  assert.equal(createdJournal.pages[0].name, "Quest");
+  const [, loreImage] = requests.splice(0);
+  assert.match(loreImage.body.prompt, /Create an illustration/);
+  assert.equal(createdJournal.pages[0].name, "Legends");
 
   editorFields.lists.value = JSON.stringify(settings.lists);
   await settingHandlers['[data-action="import-lists"]']();
@@ -387,26 +484,38 @@ test("scene generation sends text and image requests using the configured keys",
   assert.deepEqual(settings.lists.sceneShipType.options, ["Custom ship"]);
   confirm = true;
   const worldJournal = { pages: [{ name: "Custom lists", text: { content: JSON.stringify({
-    sceneShipType: { enabled: true, options: ["World ship"] }
+    sceneShipType: { enabled: true, options: ["World ship"] },
+    sceneMood: { themes: ["Fantasy", "Sci-Fi"], enabled: true, options: ["Imported shared mood"] }
   }) } }] };
   globals.game.journal.get = () => worldJournal;
   editorFields.listSource.value = "world-journal";
   editorFields.lists.value = JSON.stringify(settings.lists);
   await settingHandlers['[data-action="import-lists"]']();
   assert.deepEqual(settings.lists.sceneShipType.options, ["World ship"]);
+  const savedThemeStates = settings.themeStates;
+  settings.themeStates = { Fantasy: false, "Sci-Fi": false };
+  generator.optionValues.sceneScale = "city";
+  assert.equal((await generator._prepareContext()).listRows.some(row => row.key === "sceneMood"), false);
+  settings.themeStates = savedThemeStates;
 
   const actor = {
-    name: "NPC", isOwner: true, system: { notes: { value: "<p>Existing notes</p>" } },
-    async update(changes) { this.system.notes.value = changes["system.notes.value"]; }
+    name: "NPC", isOwner: true,
+    system: { notes: { value: "<p>Existing notes</p>" }, details: { description: { value: "Default description" } } },
+    async update(changes) {
+      if (Object.hasOwn(changes, "system.notes.value")) this.system.notes.value = changes["system.notes.value"];
+      if (Object.hasOwn(changes, "system.details.description.value")) this.system.details.description.value = changes["system.details.description.value"];
+    }
   };
   let actorData;
   globals.Actor.create = async data => { actorData = data; return actor; };
+  settings.actorDescriptionPath = "system.details.description.value";
   settings.actorNotesPath = "system.notes.value";
   await module.api.generate("npc");
   requests.splice(0);
   assert.equal(actorData.img, "image.png");
   assert.equal(actorData.prototypeToken.texture.src, "image.png");
   assert.match(actorData.flags.FoundryGPT.description, /quiet forest/);
+  assert.equal(actor.system.details.description.value, "<p>SCENE: A quiet forest</p>");
   assert.match(actor.system.notes.value, /Existing notes.*quiet forest/);
 
   const controls = [{ action: "existing" }];
@@ -421,4 +530,109 @@ test("scene generation sends text and image requests using the configured keys",
   t.mock.method(console, "error", () => {});
   await controls[0].onClick();
   assert.match(errors.at(-1), /no text notes field/);
+
+  settings.actorDescriptionPath = "system.invalid";
+  await assert.rejects(() => module.api.generate("npc"), /no text description field/);
+  requests.splice(0);
+
+  settings.actorDescriptionPath = "system.notes.value";
+  settings.actorNotesPath = "system.notes.value";
+  actor.system.notes.value = "<p>Existing notes</p>";
+  await module.api.generate("npc");
+  requests.splice(0);
+  assert.equal(actor.system.notes.value, "<p>Existing notes</p><p>SCENE: A quiet forest</p>");
+
+  globals.game.system = { id: "pf2e", title: "Pathfinder Second Edition", version: "7.9.1" };
+  npcPayload = {
+    name: "NPC", description: "An explorer", items: [], spellcasting: null,
+    stats: {
+      level: 2, armorClass: 18, hitPoints: 35, speed: 25, perception: 8,
+      abilities: { str: 3, dex: 2, con: 2, int: 0, wis: 1, cha: 0 },
+      saves: { fortitude: 8, reflex: 6, will: 5 }, skills: { athletics: 9 }
+    }
+  };
+  await module.api.generate("npc");
+  const [pf2eRequest] = requests.splice(0);
+  assert.match(pf2eRequest.body.messages[1].content, /Create a Pathfinder 2e NPC/);
+  assert.equal(actorData.system.details.level.value, 2);
+  assert.equal(actorData.system.attributes.hp.max, 35);
+  assert.deepEqual(actorData.system.skills.athletics, { base: 9 });
+  const spellSource = {
+    _id: "spell", name: "Force Barrage", type: "spell",
+    system: { traits: { value: [] }, location: { value: null } }
+  };
+  itemPacks.push({
+    collection: "pf2e.spells", title: "PF2e Spells", documentName: "Item", visible: true,
+    metadata: { packageType: "system" },
+    async getIndex() { return [{ _id: "spell", name: "Force Barrage", type: "spell" }]; },
+    async getDocument() { return { type: "spell", source: spellSource }; }
+  });
+  globals.game.items.fromCompendium = document => structuredClone(document.source);
+  const pf2eItems = [];
+  actor.createEmbeddedDocuments = async (_type, items) => {
+    pf2eItems.push(...structuredClone(items));
+    return items.map(item => ({ ...item, id: item.type === "spellcastingEntry" ? "entry-id" : "spell-id" }));
+  };
+  npcPayload.items = [{ name: "Force Barrage", kind: "spell", uses: 2 }];
+  npcPayload.spellcasting = { tradition: "arcane", ability: "int", attack: 8, dc: 18, focusPoints: 0 };
+  await module.api.generate("npc");
+  requests.splice(0);
+  assert.deepEqual(actorData.flags.FoundryGPT.requestedItems, ["Force Barrage"]);
+  assert.deepEqual(pf2eItems.find(item => item.type === "spell").system.location, {
+    value: "entry-id", uses: { value: 2, max: 2 }
+  });
+  npcPayload.stats.level = "2";
+  await assert.rejects(() => module.api.generate("npc"), /level to be an integer/);
+  assert.equal(requests.splice(0).length, 1);
+  itemPacks.length = 0;
+  globals.game.system = { id: "test-system", title: "Test System", version: "2.0" };
+  globals.game.packs[Symbol.iterator] = () => { throw new Error("Unsupported systems must not search compendiums"); };
+  actor.createEmbeddedDocuments = async () => { throw new Error("Unsupported systems must not add items"); };
+  npcPayload = { name: "NPC", description: "An explorer", stats: { hitPoints: 999 }, items: ["Longsword"] };
+  warnings.length = 0;
+  await module.api.generate("npc");
+  requests.splice(0);
+  assert.equal(Object.hasOwn(actorData, "system"), false);
+  assert.equal(Object.hasOwn(actorData.flags.FoundryGPT, "requestedItems"), false);
+  assert.ok(warnings.some(message => message.includes("image and description only")));
+
+  npcPayload = { name: "", description: "An explorer" };
+  await assert.rejects(() => module.api.generate("npc"), /expected JSON with a name and description/);
+  assert.equal(requests.splice(0).length, 1);
+  npcPayload = { name: "NPC", description: "SCENE: A quiet forest", items: [] };
+
+  actor.type = "npc";
+  actor.toObject = () => ({ system: structuredClone(actor.system) });
+  actor.system.details.privateField = "Do not display this value";
+  const actorUpdate = t.mock.method(actor, "update");
+  const secondActor = {
+    name: "Other actor", type: "creature", isOwner: true,
+    system: { biography: { value: "private biography" }, counter: 1, items: [{ note: "array entry" }] },
+    toObject() { return { system: structuredClone(this.system) }; }
+  };
+  globals.canvas.tokens.controlled = [{ actor }];
+  globals.game.actors.contents = [actor, secondActor];
+  dialogOptions.length = 0;
+  dialogs.push("1", undefined);
+  await module.api.findActorTextFields();
+  assert.match(dialogOptions[0].content, /NPC \(npc\) - selected token/);
+  assert.match(dialogOptions[0].content, /Other actor \(creature\)/);
+  assert.equal(dialogOptions[0].buttons[0].callback(null, { form: { elements: { actor: { value: "1" } } } }), "1");
+  assert.match(dialogOptions[1].content, /system\.biography\.value/);
+  assert.doesNotMatch(dialogOptions[1].content, /private biography|system\.items\.0\.note/);
+  dialogOptions.length = 0;
+  dialogs.push("0", undefined);
+  await module.api.findActorTextFields();
+  assert.match(dialogOptions[1].content, /system\.details\.description\.value/);
+  assert.match(dialogOptions[1].content, /system\.notes\.value/);
+  assert.doesNotMatch(dialogOptions[1].content, /Do not display this value/);
+  assert.equal(actorUpdate.mock.calls.length, 0);
+  dialogOptions.length = 0;
+  dialogs.push(null);
+  await module.api.findActorTextFields();
+  assert.equal(dialogOptions.length, 1);
+  globals.canvas.tokens.controlled = [];
+  globals.game.actors.contents = [{ isOwner: false }];
+  await module.api.findActorTextFields();
+  assert.match(errors.at(-1), /No owned actors/);
 });

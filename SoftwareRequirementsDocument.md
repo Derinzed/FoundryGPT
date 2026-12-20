@@ -16,11 +16,11 @@ Generation windows shall show only enabled lists, with readable list names and a
 
 FoundryGPT shall supply fully defined list journals in compendiums, organized for scene, location, NPC, item, quest, fantasy, and sci-fi generation. Users can import journals into their world to edit them. A separate explicit settings action shall import selected world journals or bundled compendiums into a client-side cache; generators shall use that cache, not read journals directly. Imports shall preserve unrelated cached lists and confirm before replacing matching definitions. Journal changes shall not affect generation until reimported, and cache edits shall not overwrite journals.
 
-Settings shall provide an advanced generator creator/editor. A definition shall contain a base prompt, user options, list bindings with optional conditions based on options, and a create-only output rule for a scene, actor, item, or journal. Users shall be able to edit and launch built-in and custom definitions. No arbitrary document update or code execution rule shall be supported.
+Settings shall provide an advanced generator creator/editor. A definition shall contain a base prompt, editable text and image instructions, user options, list bindings with optional conditions based on options, and a create-only output rule for a scene, actor, item, or journal. Scene scale descriptions, scene padding and grid, journal page name, and actor/item subtypes shall be configurable. Users shall be able to edit and launch built-in and custom definitions; existing cached definitions shall receive compatible defaults for newly added fields. No arbitrary document update or code execution rule shall be supported. Generator-specific defaults and output behavior shall be isolated from shared orchestration.
 
 Lists must be able to be enabed/disabled in the settings menu
 
-The lists must be grouped into themes, that can be quickly enabled or disabled based on theme (Fantasy, Sci-Fi) in the settings menu
+Lists may belong to one or more themes that can be enabled or disabled in settings. An enabled list assigned to multiple themes shall be available when at least one of its themes is enabled. Existing single-theme list definitions shall remain supported; unthemed lists shall not be affected by theme toggles.
 
 Further, there should be a journal called "FoundryGPTContext" and that may be a place where the user may add campaign notes, and those notes may impact the generations.
 
@@ -36,7 +36,13 @@ The module should come with a macro, within a compendium, that can be added to t
 The scene generator shall let the user choose a world, region, city, or location scale. Location shall additionally offer a list-backed category such as building, ship, or outdoor location, and show only lists applicable to the selected category. Both text and image prompts shall specify an overhead TTRPG map at the selected scale: a world map, regional map, city map, or playable location battlemap. NPC and item image prompts shall instead explicitly request a character and an item, respectively. Generation prompts shall use the selected generation type's lists and shared lists, not lists belonging exclusively to other types.
 
 ## 4: NPC Generation
-The module should have another macro for NPC generation. The generator shall create an actor with a portrait, a prototype token using the image, and generated description text. The description shall be stored in a module flag and appended to the system-specific actor notes field when configured; absence of a configured field shall be reported.
+The module should have another macro for NPC generation. The generator shall create an actor with a portrait, a prototype token using the image, and generated description text. The description shall be stored in a module flag and written to a separately configured system-specific actor description field. It shall also be appended to the configured actor notes field, without duplication if both paths match. An unconfigured description field shall be reported.
+
+NPC generation shall use a system adapter selected by system ID and actor type. The Pathfinder 2e NPC adapter shall request and validate core statistics, skills, equipment, actions/feats, and spells; map statistics to PF2e NPC fields; and search accessible Item compendiums for exact names, preferring PF2e system packs. It shall create PF2e-compatible NPC actions for feats when necessary, report that feat automation requires review, derive weapon attacks using PF2e's API, and link innate and focus spells to appropriate spellcasting entries. It shall report missing names, search failures, ambiguous matches, and feat conversions, and retain requested and missing names in actor flags. Rituals shall remain rituals. The adapter targets PF2e 7.9.1 and generated mechanics require review.
+
+For unsupported systems or actor types, NPC generation shall create the image and description without requesting or assigning statistics, spells, feats, or equipment, and shall not search Item compendiums.
+
+The module shall provide a macro to choose an owned actor and inspect compatible system text-field paths. It shall suggest likely description and notes fields by name, allow access to all compatible paths, and not modify the actor or display field contents.
 
 ## 5: Item Generation
 The module should have another macro for item generation. Items should create images, and descriptions based on the list selections

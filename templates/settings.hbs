@@ -28,6 +28,7 @@
   </fieldset>
   <fieldset>
     <legend>List Themes</legend>
+    <p>A list assigned to multiple themes is available when any of its themes is enabled.</p>
     {{#each themes}}
       <label>
         <input type="checkbox" name="theme_{{name}}" {{#if enabled}}checked{{/if}}>
@@ -37,6 +38,7 @@
   </fieldset>
   <fieldset>
     <legend>Generation Lists (JSON)</legend>
+    <p>Use <code>"themes": ["Fantasy", "Sci-Fi"]</code> to assign multiple themes. Existing <code>"theme"</code> values remain supported.</p>
     <textarea name="lists" rows="16">{{lists}}</textarea>
     <label>
       Import source
@@ -55,10 +57,16 @@
     <summary>Advanced</summary>
     <fieldset>
       <label>
+        Actor description field path
+        <input type="text" name="actorDescriptionPath" value="{{actorDescriptionPath}}" placeholder="e.g. system.details.biography.value">
+      </label>
+      <p>Enter the text field path used by your game system for NPC descriptions.</p>
+      <label>
         Actor notes field path
         <input type="text" name="actorNotesPath" value="{{actorNotesPath}}" placeholder="e.g. system.details.biography.value">
       </label>
-      <p>Enter the text field path used by your game system. NPC descriptions and conversations are appended there.</p>
+      <p>NPC descriptions and conversations are appended to this field.</p>
+      <p>Run the <strong>Find Actor Text Fields</strong> world macro to inspect an actor's available paths.</p>
       <label>
         Query random actors, items, scenes, and journals for context
         <input type="checkbox" name="randomContext" {{#if randomContext}}checked{{/if}}>
@@ -84,6 +92,9 @@
       <label>Generator ID<input name="generatorId" value="{{editor.id}}" {{#unless editor.isNew}}readonly{{/unless}} placeholder="my_generator"></label>
       <label>Name<input name="generatorLabel" value="{{editor.label}}"></label>
       <label>Base prompt<textarea name="generatorPrompt">{{editor.basePrompt}}</textarea></label>
+      <label>Text generation instructions<textarea name="generatorTextPrompt" rows="4">{{editor.textPrompt}}</textarea></label>
+      <label>Image generation instructions<textarea name="generatorImagePrompt" rows="4">{{editor.imagePrompt}}</textarea></label>
+      <p>Prompt placeholders: {selectedPrompt}, {description}, {sceneScale}, and {sceneScaleDetail}. Actor response and system-adapter requirements are added automatically.</p>
       <label>
         Create document
         <select name="generatorOutput">
@@ -91,6 +102,9 @@
         </select>
       </label>
       <label>System document type (optional)<input name="generatorDocumentType" value="{{editor.documentType}}" placeholder="e.g. npc"></label>
+      <label>Output rules (JSON)<textarea name="generatorOutputRules" rows="4">{{editor.outputRules}}</textarea></label>
+      <p>Scene rules: <code>{"padding": 0, "grid": "square"}</code> (grid may be "square" or "gridless"). Journal rule: <code>{"pageName": "Quest"}</code>. Actors and items use <code>{}</code>.</p>
+      <label>Scene scale descriptions (JSON; scene outputs only)<textarea name="generatorSceneScales" rows="5">{{editor.sceneScales}}</textarea></label>
       <label>Options (JSON)<textarea name="generatorOptions" rows="8">{{editor.options}}</textarea></label>
       <label>List bindings and option conditions (JSON)<textarea name="generatorLists" rows="12">{{editor.lists}}</textarea></label>
       <label><input type="checkbox" name="generatorOtherLists" {{#if editor.includeOtherLists}}checked{{/if}}> Include other compatible lists</label>

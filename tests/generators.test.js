@@ -38,3 +38,17 @@ test("generator conditions only depend on defined earlier options", () => {
   };
   assert.throws(() => FoundryGPTCore.validateGenerator("example", generator), /earlier option/);
 });
+
+test("legacy generator definitions receive editable output defaults without changing saved data", () => {
+  const generator = FoundryGPTCore.defaultGenerators().npc;
+  delete generator.textPrompt;
+  delete generator.imagePrompt;
+  generator.basePrompt = "Create a system-neutral non-player character using these selected details.";
+  const effective = FoundryGPTCore.withOutputDefaults(generator);
+  assert.match(effective.imagePrompt, /character portrait/);
+  assert.equal(effective.basePrompt, "Create a non-player character using these selected details.");
+  assert.match(generator.basePrompt, /system-neutral/);
+  assert.equal(generator.imagePrompt, undefined);
+  assert.throws(() => FoundryGPTCore.validateGenerator("bad", { ...generator, imagePrompt: "" }), /imagePrompt/);
+  assert.throws(() => FoundryGPTCore.validateGenerator("bad", { ...generator, output: { type: "actor", rules: { code: "unsafe" } } }), /output rules/);
+});

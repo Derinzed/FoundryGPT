@@ -1,3 +1,5 @@
+import { PROMPT_TEMPLATES, defaultGenerators, withOutputDefaults } from "./generators/defaults.js";
+
 const LIST_LABELS = {
   sceneWorld: "Setting Genre",
   sceneRegion: "Region",
@@ -35,94 +37,37 @@ const LIST_LABELS = {
   sciThreat: "Threat"
 };
 
-const SHARED_SLOTS = [
-  "Sci-fi setting: {sciWorld}.",
-  "Sci-fi location: {sciLocation}.",
-  "Technology: {sciTech}.",
-  "Faction: {sciFaction}.",
-  "Threat: {sciThreat}."
-];
-
-const PROMPT_TEMPLATES = {
-  scene: [
-    "Design a tabletop role-playing game map using these selected details.",
-    "Setting genre: {sceneWorld}.",
-    "Region: {sceneRegion}.",
-    "Location type: {sceneLocation}.",
-    "Settlement type: {sceneSettlement}.",
-    "Terrain: {sceneTerrain}.",
-    "Time of day: {sceneTime}.",
-    "Weather: {sceneWeather}.",
-    "Atmosphere: {sceneMood}.",
-    ...SHARED_SLOTS
-  ],
-  npc: [
-    "Create a system-neutral non-player character using these selected details.",
-    "Ancestry: {npcRace}.",
-    "Gender: {npcGender}.",
-    "Age: {npcAge}.",
-    "Class or role: {npcClass}.",
-    "Background: {npcBackground}.",
-    "Personality: {npcPersonality}.",
-    "Motivation: {npcMotivation}.",
-    "Appearance: {npcAppearance}.",
-    ...SHARED_SLOTS
-  ],
-  item: [
-    "Create a system-neutral game item using these selected details.",
-    "Item type: {itemType}.",
-    "Material: {itemMaterial}.",
-    "Quality: {itemQuality}.",
-    "Rarity: {itemRarity}.",
-    "Power: {itemPower}.",
-    "Age: {itemAge}.",
-    ...SHARED_SLOTS
-  ],
-  quest: [
-    "Create a system-neutral quest using these selected details.",
-    "Quest type: {questType}.",
-    "Objective: {questObjective}.",
-    "Antagonist: {questAntagonist}.",
-    "Location: {questLocation}.",
-    "Complication: {questComplication}.",
-    "Reward: {questReward}.",
-    "Tone: {questTone}.",
-    ...SHARED_SLOTS
-  ]
-};
-
 export class FoundryGPTCore {
   static defaultGenerators() {
-    const outputs = { scene: "scene", npc: "actor", item: "item", quest: "journal" };
-    return Object.fromEntries(Object.entries(PROMPT_TEMPLATES).map(([id, lines]) => {
-      const lists = lines.slice(1).map(prompt => ({ key: prompt.match(/\{([^}]+)\}/)[1], prompt }));
-      const options = id === "scene" ? [{
-        id: "sceneScale", label: "Scene scale", default: "location",
-        choices: ["world", "region", "city", "location"]
-      }, {
-        id: "locationKind", label: "Location type", sourceList: "sceneLocationKind",
-        when: { sceneScale: "location" }
-      }] : [];
-      if (id === "scene") {
-        const oldLocation = lists.find(binding => binding.key === "sceneLocation");
-        oldLocation.when = { sceneScale: "location" };
-        oldLocation.prompt = "Surrounding setting: {sceneLocation}.";
-        for (const [kind, key] of [["Building", "sceneBuildingType"], ["Ship", "sceneShipType"], ["Outdoor", "sceneOutdoorType"]]) {
-          lists.push({ key, prompt: `${kind} type: {${key}}.`, when: { sceneScale: "location", locationKind: kind } });
-        }
-      }
-      return [id, {
-        label: id === "npc" ? "NPC" : id[0].toUpperCase() + id.slice(1),
-        basePrompt: lines[0], options, lists, includeOtherLists: true,
-        output: { type: outputs[id] }
-      }];
-    }));
+    return defaultGenerators();
+  }
+
+  static withOutputDefaults(generator) {
+    return withOutputDefaults(generator);
   }
 
   static validateGenerator(id, generator) {
     if (!/^[a-z][a-z0-9_-]*$/.test(id) || ["__proto__", "constructor", "prototype"].includes(id)) throw new Error("Generator IDs must start with a lowercase letter and contain only lowercase letters, numbers, underscores, or hyphens.");
     if (!generator || typeof generator !== "object" || typeof generator.label !== "string" || !generator.label.trim() || typeof generator.basePrompt !== "string" || !generator.basePrompt.trim()) throw new Error(`Generator "${id}" needs a label and basePrompt.`);
     if (!["scene", "actor", "item", "journal"].includes(generator.output?.type)) throw new Error(`Generator "${id}" must create a scene, actor, item, or journal.`);
+    for (const key of ["textPrompt", "imagePrompt"]) {
+      if (generator[key] !== undefined && (typeof generator[key] !== "string" || !generator[key].trim())) throw new Error(`Generator "${id}" needs a non-empty ${key}.`);
+    }
+    if (generator.output.sceneScales !== undefined && (!generator.output.sceneScales || typeof generator.output.sceneScales !== "object"
+      || Array.isArray(generator.output.sceneScales) || !Object.keys(generator.output.sceneScales).length
+      || Object.entries(generator.output.sceneScales).some(([key, value]) => !key.trim() || typeof value !== "string" || !value.trim()))) {
+      throw new Error(`Generator "${id}" has invalid scene scale descriptions.`);
+    }
+    if (generator.output.rules !== undefined) {
+      const rules = generator.output.rules;
+      const allowed = { scene: ["padding", "grid"], journal: ["pageName"], actor: [], item: [] }[generator.output.type];
+      if (!rules || typeof rules !== "object" || Array.isArray(rules) || Object.keys(rules).some(key => !allowed.includes(key))
+        || (rules.padding !== undefined && (typeof rules.padding !== "number" || !Number.isFinite(rules.padding) || rules.padding < 0 || rules.padding > 1))
+        || (rules.grid !== undefined && !["square", "gridless"].includes(rules.grid))
+        || (rules.pageName !== undefined && (typeof rules.pageName !== "string" || !rules.pageName.trim()))) {
+        throw new Error(`Generator "${id}" has invalid output rules.`);
+      }
+    }
     if (!Array.isArray(generator.options) || !Array.isArray(generator.lists)) throw new Error(`Generator "${id}" needs options and lists arrays.`);
     const optionIds = new Set();
     for (const option of generator.options) {
@@ -314,11 +259,45 @@ export class FoundryGPTCore {
     }
   }
 
+  static listThemes(list) {
+    const themes = [];
+    for (const value of [list.theme, list.themes]) {
+      if (value === undefined) continue;
+      const entries = Array.isArray(value) ? value : [value];
+      if (entries.some(name => typeof name !== "string" || !name.trim())) throw new Error("List themes must be non-empty strings.");
+      themes.push(...entries.map(name => name.trim()));
+    }
+    return [...new Set(themes)];
+  }
+
+  static themeStates(lists, saved = {}) {
+    const entries = Object.values(lists).map(list => ({ list, themes: this.listThemes(list) }));
+    const names = new Set(entries.flatMap(entry => entry.themes));
+    return Object.fromEntries([...names].map(name => {
+      if (Object.hasOwn(saved, name)) return [name, Boolean(saved[name])];
+      const matching = entries.filter(entry => entry.themes.includes(name));
+      const exclusive = matching.filter(entry => entry.themes.length === 1);
+      return [name, (exclusive.length ? exclusive : matching).some(entry => entry.list.enabled)];
+    }));
+  }
+
+  static listsWithThemes(lists, states) {
+    return Object.fromEntries(Object.entries(lists).map(([key, list]) => {
+      const themes = this.listThemes(list);
+      return [key, { ...list, enabled: list.enabled && (!themes.length || themes.some(theme => states[theme])) }];
+    }));
+  }
+
   static applyTheme(lists, theme, enabled) {
-    return Object.fromEntries(Object.entries(lists).map(([key, list]) => [
-      key,
-      list.theme === theme ? { ...list, enabled: Boolean(enabled) } : list
-    ]));
+    const previous = this.themeStates(lists);
+    const states = { ...previous, [theme]: Boolean(enabled) };
+    return Object.fromEntries(Object.entries(lists).map(([key, list]) => {
+      const themes = this.listThemes(list);
+      if (!themes.includes(theme)) return [key, list];
+      const wasEnabled = themes.some(name => previous[name]);
+      const isEnabled = themes.some(name => states[name]);
+      return [key, { ...list, enabled: !isEnabled ? false : !wasEnabled ? true : list.enabled }];
+    }));
   }
 
   static mergeTemplates(lists, template) {

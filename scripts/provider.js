@@ -41,7 +41,7 @@ export class FoundryGPTProvider {
         model,
         temperature: options.temperature ?? 0.8,
         messages: [
-          { role: "system", content: "You are a concise, system-neutral Foundry VTT worldbuilding assistant. Return useful game-ready content." },
+          { role: "system", content: options.systemPrompt ?? "You are a concise, system-neutral Foundry VTT worldbuilding assistant. Return useful game-ready content." },
           { role: "user", content: prompt }
         ]
       }

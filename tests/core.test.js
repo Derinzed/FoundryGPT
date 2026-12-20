@@ -56,7 +56,7 @@ test("buildPrompt fills standard slots with enabled selections and an override",
     npcClass: { enabled: false, options: ["Mage"] }
   };
   const prompt = FoundryGPTCore.buildPrompt("npc", lists, "scarred", () => 0);
-  assert.match(prompt, /Create a system-neutral non-player character/);
+  assert.match(prompt, /Create a non-player character/);
   assert.match(prompt, /Ancestry: Elf\./);
   assert.match(prompt, /Gender: Woman\./);
   assert.match(prompt, /User override: scarred/);
@@ -120,6 +120,26 @@ test("theme toggle updates only matching lists", () => {
   const disabled = FoundryGPTCore.applyTheme(lists, "Fantasy", false);
   assert.equal(disabled.npcRace.enabled, false);
   assert.equal(disabled.sciWorld.enabled, false);
+});
+
+test("lists support multiple themes without enabling unrelated disabled themes", () => {
+  const lists = {
+    fantasy: { theme: "Fantasy", enabled: true },
+    sciFi: { theme: "Sci-Fi", enabled: false },
+    shared: { theme: "Fantasy", themes: ["Sci-Fi", "Fantasy"], enabled: true },
+    disabled: { themes: ["Fantasy", "Sci-Fi"], enabled: false },
+    unthemed: { enabled: true }
+  };
+  assert.deepEqual(FoundryGPTCore.listThemes(lists.shared), ["Fantasy", "Sci-Fi"]);
+  const states = FoundryGPTCore.themeStates(lists);
+  assert.deepEqual(states, { Fantasy: true, "Sci-Fi": false });
+  assert.equal(FoundryGPTCore.applyTheme(lists, "Fantasy", false).shared.enabled, false);
+  const withSciFi = FoundryGPTCore.listsWithThemes(lists, { Fantasy: false, "Sci-Fi": true });
+  assert.equal(withSciFi.shared.enabled, true);
+  assert.equal(withSciFi.disabled.enabled, false);
+  assert.equal(withSciFi.fantasy.enabled, false);
+  assert.equal(withSciFi.unthemed.enabled, true);
+  assert.throws(() => FoundryGPTCore.listThemes({ themes: ["Fantasy", 3] }), /non-empty strings/);
 });
 
 test("template JSON is validated", () => {
