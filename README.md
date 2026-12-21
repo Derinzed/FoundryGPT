@@ -1,6 +1,6 @@
 # FoundryGPT
 
-FoundryGPT is an opt-in AI generation module for Foundry VTT 13. It adds scene, NPC, item, quest, actor-chat, campaign-context, and automated-notetaking features. NPC stat building is provided through system adapters.
+FoundryGPT is an opt-in AI generation module for Foundry VTT 13. It adds world, scene, NPC, item, quest, actor-chat, campaign-context, and automated-notetaking features. NPC stat building is provided through system adapters.
 
 ## Setup
 
@@ -25,13 +25,14 @@ The module creates these world macros:
 - Generate NPC
 - Generate Item
 - Generate Quest
+- Generate World
 - Find Actor Text Fields
 
 Each generator uses a type-specific prompt with slots filled by conventional randomness from enabled list options, not by the AI model. Disabled lists and themes are hidden; clear an individual checkbox to exclude that option. Custom lists can specify a `label` in their settings definition.
 
 Select **Disable lists** to generate from the user request without selecting or importing lists. List-backed dropdowns are skipped; other generator options remain available. For scenes, describe the desired map scale in the request instead of choosing it from the dropdown. List selections are preserved when switching modes.
 
-Before creating content, the text model rewrites the selected inputs and user request into a generation prompt. The original inputs accompany that prompt to preserve the selections. This adds one text-model request per generation.
+Before AI content generation, the text model rewrites the selected inputs and user request into a generation prompt. The original inputs accompany that prompt to preserve the selections. This adds one text-model request per generation. The procedural world step makes no AI requests.
 
 Enable **Advanced > Review and edit the prepared prompt before generation** to review and modify that prompt before the remaining requests. Cancel closes the review without generating content. Output rules, generator options, and system requirements still apply.
 
@@ -42,6 +43,29 @@ For scenes, choose **World**, **Region**, **City**, or **Location** to request t
 After changing themes in settings, reopen any existing generator window to refresh its options. Generation also validates choices against the current themes.
 
 Existing clients must import the updated **Generator Profiles**, **Location Types**, and **Starship Shapes** definitions under **Lists & Themes → Preview Import** to use the new category and shapes. Review replacements before importing; customized cached generators are not replaced automatically.
+
+## World Generator
+
+Restart Foundry after updating, then import **World Attributes** under **Lists & Themes → Preview Import**. The new World profile is added to an existing generator cache without replacing other profiles; it can also be imported from the **World Generator** journal. Open **Generate World** or choose World under **Generators**.
+
+For regional worlds, restart the Foundry server to register **FoundryGPT World Regions**, then use **Lists & Themes → Preview Import** and select the `world` generator and the `worldClimate` and `worldEvent` lists. Importing the generator replaces the cached World profile; back up or review customizations first. The new pack's journals can also be imported into the world and modified. The older **World Generator** journal remains available in the original pack but does not contain these controls.
+
+For tile-kind rules, restart the Foundry server to register **FoundryGPT World Tile Rules**, then preview imports and replace the cached `world` profile with the **World Tile Generator** definition. The older regional profile remains in its compendium but is superseded in the bundled import.
+
+If the bundled **World Generator** or **World Attributes** journal is empty, FoundryGPT warns and temporarily uses its recovery copy. To restore the actual compendium journals, a GM must unlock **FoundryGPT Generation Lists** using Foundry's compendium controls, then click **Preview Import** or reload the world. The module restores only the empty journals and does not change the compendium lock; the GM can relock it afterward.
+
+1. Select the theme and individual list options, enter a world concept, and choose **1–1000** location tiles with the slider. Set the minimum and maximum number of regular tiles in each block and the number of border tiles between connected blocks. Borders count toward the total, not the block sizes. Some combinations cannot fill the requested total; adjust the range or border count if prompted. **Large worlds can take a very long time and consume a great many tokens, with substantial API cost.** You can disable lists and use the text request instead.
+2. Click **Create Procedural Journal**. It creates a private journal with an overview and one text page per tile, with conventional seeded choices and a connected network of links. No AI or image request occurs. Create as many journals as desired.
+3. Review and edit the overview, page text, names, and connections in Foundry. Keep the location pages and their FoundryGPT flags; missing pages or duplicate IDs stop generation. Editing links changes the material the AI sees.
+4. In the generator window, select the desired procedural journal and click **Generate / Resume AI Descriptions**. Confirm the cost warning. The model prepares a prompt, writes a world bible into the overview, then writes locations in small batches. The optional prepared-prompt review applies before the bible. Each validated location is appended without replacing your procedural text and is checkpointed immediately.
+5. If interrupted or a batch fails, select the same journal and retry. Completed locations and the world bible are not regenerated; a failed or interrupted batch may incur another API charge. Edit the overview or unfinished pages before retrying. Do not run generation for the same journal on multiple clients at once.
+6. On an owned location page, **Generate Scene for this Location** opens the normal scene generator with the current location and NPC text prefilled. The scene is linked back to the page after creation. This makes an image-backed Scene, not NPC actors, tokens, walls, or lighting.
+
+The default batch size is four, so an untouched world needs approximately `2 + ceil(tiles / 4)` text requests, excluding retries and later scene requests. The confirmation warns before journal text is sent to the configured provider. A generated journal stores its generator snapshot, seed, selected inputs, and progress; later cache edits do not change that journal. Procedural choices are reproducible from the seed and snapshot, but AI output is not deterministic. The world journal defaults to GM-only; review permissions and links before sharing.
+
+The **World Tile Generator** profile is an editable, importable journal in **FoundryGPT World Tile Rules**; climate and event lists are in **FoundryGPT World Regions**, and other attributes are in **FoundryGPT Generation Lists**. Each block's central tile selects its list values; related tiles, including diagonals within the block, inherit them with at most one eligible value changed. Generated connections run only north, south, east, or west, and every tile is reachable. Border tiles blend the adjacent blocks' applicable central selections and are lulls without core events; the connected border strip joins both blocks. Zero borders connects blocks directly. Existing journals and manually edited connections are not changed.
+
+Each list binding may define `tileRules`, for example `{"center":"select","related":"vary","border":"blend"}`. `center` is `select` or `omit`; `related` is `inherit`, `vary`, `select`, or `omit`; and `border` is `blend`, `select`, or `omit`. `vary` makes a list eligible for the single variation per related tile; `select` selects independently. Set `coreEvent` to `true` for a core-event list: its border must be `omit` and related tiles must `inherit` or `omit` it. Unspecified rules default to selecting at the center, allowing one related variation, and blending at borders; the legacy `worldEvent` binding defaults to inherited core-event behavior. The profile also configures batch size, loop chance, bible instructions, and section/button labels. Trusted code handles graph construction, validation, checkpointing, and journal actions.
 
 The Pathfinder 2e NPC adapter targets PF2e 7.9.1. It requests core statistics, equipment, actions/feats, and spells, and creates PF2e NPC statistics and skill modifiers. Accessible Item compendiums are searched by exact, case-insensitive name, preferring PF2e system packs. Weapon attacks use PF2e's NPC attack conversion. Spells are placed in innate or focus spellcasting entries (rituals remain rituals); focus points and spell uses are set when applicable. Feats that have no matching action are converted into NPC actions with their description and action cost, but their feat-specific automated rules are not transferred. Missing items, failed searches, ambiguous matches, and feat conversions are reported; requested and missing names are stored in actor flags. Always review the NPC's statistics, actions, equipment, and spellcasting before play.
 
@@ -71,11 +95,11 @@ Under **Generators**, select an existing generator or **Create new generator**. 
 
 Existing clients keep their saved generators. After importing the revised bundled lists, use **Use Revised Built-in Generators** to adopt the new bindings. This backs up the previous built-in definitions without changing custom generators; **Restore Previous Built-in Generators** restores the latest backup.
 
-Options are a JSON array, for example `[{"id":"style","label":"Style","choices":["Ancient",{"value":"Futuristic","theme":"Sci-Fi"}],"default":"Ancient"}]`. Generator options and object-valued choices can specify `theme` or `themes`; they are available when any assigned theme is enabled. Plain string choices remain unthemed. Use `sourceList` instead of `choices` to populate an option from an enabled cached list. An option with `disableWithLists: true` is hidden in list-free mode. List bindings are a JSON array such as `[{"key":"itemType","prompt":"Item type: {itemType}.","when":{"style":"Ancient"}}]`. A `when` object can also conditionally display an option; it must reference earlier options. Enabled list values are randomly substituted into bindings. **Include other compatible lists** adds unbound compatible lists to the prompt.
+Options are a JSON array, for example `[{"id":"style","label":"Style","choices":["Ancient",{"value":"Futuristic","theme":"Sci-Fi"}],"default":"Ancient"}]`. A numeric slider is defined as `{"id":"count","label":"Count","type":"slider","min":1,"max":1000,"step":1,"default":12}`. Generator options and object-valued choices can specify `theme` or `themes`; they are available when any assigned theme is enabled. Plain string choices remain unthemed. Use `sourceList` instead of `choices` to populate an option from an enabled cached list. An option with `disableWithLists: true` is hidden in list-free mode. List bindings are a JSON array such as `[{"key":"itemType","prompt":"Item type: {itemType}.","when":{"style":"Ancient"}}]`. A `when` object can also conditionally display an option; it must reference earlier options. Enabled list values are randomly substituted into bindings. **Include other compatible lists** adds unbound compatible lists to the prompt.
 
 Pre-generation instructions can use `{selectedPrompt}` for the selected inputs and `{sceneScale}` or `{sceneScaleDetail}` for scene outputs. If `{selectedPrompt}` is omitted, the inputs are appended automatically. Text and image instructions support `{selectedPrompt}`, `{description}`, `{sceneScale}`, and `{sceneScaleDetail}`; their selected prompt includes the refinement and original inputs. The generated description is available to the image prompt; the scale placeholders apply to scenes. Scene scale descriptions are editable JSON keyed by the `sceneScale` option choices. Keep map-specific instructions if the output should be a usable map. Required NPC response and adapter instructions are added automatically.
 
-Output rules can only create a scene, actor, item, or journal. For actors and items, an optional system document type selects the subtype. An optional image size can select automatic, square, landscape, or portrait sizing. Scene output rules accept `{"padding": 0, "grid": "square"}` (or `"gridless"`); journal rules accept `{"pageName": "Quest"}`. Actor and item rules are `{}`. These rules do not execute code or update arbitrary documents. Custom generators and templates are stored client-side.
+Output rules can create a scene, actor, item, journal, or procedural world. For actors and items, an optional system document type selects the subtype. An optional image size can select automatic, square, landscape, or portrait sizing. Scene output rules accept `{"padding": 0, "grid": "square"}` (or `"gridless"`); journal rules accept `{"pageName": "Quest"}`. Actor and item rules are `{}`. World rules use `batchSize` (1–20), `loopChance` (0–1), `biblePrompt`, and the `sections` labels shown in the bundled profile; a `tileCount` slider with range 1–1000 is required. These rules do not execute code or update arbitrary documents. Custom generators and templates are stored client-side.
 
 ## Chats
 
@@ -90,6 +114,8 @@ Generated data is saved below:
 - `modules/FoundryGPT/Generated/Images`
 - `modules/FoundryGPT/Generated/Descriptions`
 - `modules/FoundryGPT/Generated/Chats`
+
+Generated files are ignored by Git; the empty folder placeholders remain tracked.
 
 ## Tests
 

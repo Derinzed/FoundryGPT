@@ -1,2 +1,8 @@
 Generated/Descriptions/*.txt text eol=lf
 Generated/Chats/*.txt text eol=lf
+
+# Preserve LevelDB compendium files byte-for-byte, including CURRENT.
+packs/*/CURRENT -text
+packs/*/MANIFEST-* -text
+packs/*/*.ldb -text
+packs/*/*.log -text

@@ -69,7 +69,7 @@ export class FoundryGPTCore {
   static validateGenerator(id, generator) {
     if (!/^[a-z][a-z0-9_-]*$/.test(id) || ["__proto__", "constructor", "prototype"].includes(id)) throw new Error("Generator IDs must start with a lowercase letter and contain only lowercase letters, numbers, underscores, or hyphens.");
     if (!generator || typeof generator !== "object" || typeof generator.label !== "string" || !generator.label.trim() || typeof generator.basePrompt !== "string" || !generator.basePrompt.trim()) throw new Error(`Generator "${id}" needs a label and basePrompt.`);
-    if (!["scene", "actor", "item", "journal"].includes(generator.output?.type)) throw new Error(`Generator "${id}" must create a scene, actor, item, or journal.`);
+    if (!["scene", "actor", "item", "journal", "world"].includes(generator.output?.type)) throw new Error(`Generator "${id}" must create a scene, actor, item, journal, or world.`);
     if (generator.output.imageSize !== undefined && !["auto", "1024x1024", "1536x1024", "1024x1536"].includes(generator.output.imageSize)) {
       throw new Error(`Generator "${id}" has an invalid image size.`);
     }
@@ -83,21 +83,47 @@ export class FoundryGPTCore {
     }
     if (generator.output.rules !== undefined) {
       const rules = generator.output.rules;
-      const allowed = { scene: ["padding", "grid"], journal: ["pageName"], actor: [], item: [] }[generator.output.type];
+      const allowed = { scene: ["padding", "grid"], journal: ["pageName"], actor: [], item: [], world: ["batchSize", "biblePrompt", "loopChance", "sections"] }[generator.output.type];
       if (!rules || typeof rules !== "object" || Array.isArray(rules) || Object.keys(rules).some(key => !allowed.includes(key))
         || (rules.padding !== undefined && (typeof rules.padding !== "number" || !Number.isFinite(rules.padding) || rules.padding < 0 || rules.padding > 1))
         || (rules.grid !== undefined && !["square", "gridless"].includes(rules.grid))
-        || (rules.pageName !== undefined && (typeof rules.pageName !== "string" || !rules.pageName.trim()))) {
+        || (rules.pageName !== undefined && (typeof rules.pageName !== "string" || !rules.pageName.trim()))
+        || (rules.batchSize !== undefined && (!Number.isInteger(rules.batchSize) || rules.batchSize < 1 || rules.batchSize > 20))
+        || (rules.biblePrompt !== undefined && (typeof rules.biblePrompt !== "string" || !rules.biblePrompt.trim()))
+        || (rules.loopChance !== undefined && (typeof rules.loopChance !== "number" || !Number.isFinite(rules.loopChance) || rules.loopChance < 0 || rules.loopChance > 1))) {
         throw new Error(`Generator "${id}" has invalid output rules.`);
       }
     }
     if (!Array.isArray(generator.options) || !Array.isArray(generator.lists)) throw new Error(`Generator "${id}" needs options and lists arrays.`);
+    if (generator.output.type === "world") {
+      const count = generator.options.find(option => option.id === "tileCount");
+      const sections = generator.output.rules?.sections;
+      const sectionKeys = ["overview", "concept", "location", "procedural", "connections", "bible", "npcs", "sceneButton"];
+      if (!count || count.type !== "slider" || count.min !== 1 || count.max !== 1000 || (count.step ?? 1) !== 1
+        || count.when || count.disableWithLists || this.listThemes(count).length
+        || !Number.isInteger(generator.output.rules?.batchSize) || typeof generator.output.rules?.biblePrompt !== "string"
+        || !generator.output.rules.biblePrompt.trim() || typeof generator.output.rules.loopChance !== "number"
+        || !sections || typeof sections !== "object" || Array.isArray(sections)
+        || sectionKeys.some(key => typeof sections[key] !== "string" || !sections[key].trim())
+        || Object.keys(sections).some(key => !sectionKeys.includes(key)) || !sections.location.includes("{number}")) {
+        throw new Error(`World generator "${id}" needs a 1–1000 tileCount slider, batchSize, biblePrompt, loopChance, and valid sections.`);
+      }
+    }
     const optionIds = new Set();
     for (const option of generator.options) {
       if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(option.id ?? "") || optionIds.has(option.id)) throw new Error(`Generator "${id}" has an invalid or duplicate option ID.`);
       if (typeof option.label !== "string" || !option.label.trim()) throw new Error(`Option "${option.id}" needs a label.`);
       this.listThemes(option);
-      if (option.sourceList) {
+      if (option.type === "slider") {
+        if (!Number.isInteger(option.min) || !Number.isInteger(option.max) || option.min >= option.max
+          || !Number.isInteger(option.default) || option.default < option.min || option.default > option.max
+          || (option.step !== undefined && (!Number.isInteger(option.step) || option.step < 1))
+          || (option.default - option.min) % (option.step ?? 1) !== 0 || option.sourceList || option.choices) {
+          throw new Error(`Option "${option.id}" has an invalid slider range or default.`);
+        }
+      } else if (option.type !== undefined && option.type !== "select") {
+        throw new Error(`Option "${option.id}" has an invalid type.`);
+      } else if (option.sourceList) {
         if (typeof option.sourceList !== "string") throw new Error(`Option "${option.id}" has an invalid source list.`);
       } else if (!Array.isArray(option.choices) || !option.choices.length || option.choices.some(choice => {
         const value = typeof choice === "string" ? choice : choice?.value;
@@ -109,7 +135,7 @@ export class FoundryGPTCore {
       })) {
         throw new Error(`Option "${option.id}" needs valid choices or a sourceList.`);
       }
-      if (option.default !== undefined && (typeof option.default !== "string" || (!option.sourceList
+      if (option.type !== "slider" && option.default !== undefined && (typeof option.default !== "string" || (!option.sourceList
         && !option.choices.some(choice => (typeof choice === "string" ? choice : choice.value) === option.default)))) throw new Error(`Option "${option.id}" has an invalid default.`);
       if (option.disableWithLists !== undefined && typeof option.disableWithLists !== "boolean") throw new Error(`Option "${option.id}" has an invalid disableWithLists flag.`);
       if (option.when && Object.keys(option.when).some(key => !optionIds.has(key))) throw new Error(`Option "${option.id}" may only depend on an earlier option.`);
@@ -118,6 +144,19 @@ export class FoundryGPTCore {
     const listKeys = new Set();
     for (const binding of generator.lists) {
       if (typeof binding.key !== "string" || !binding.key || typeof binding.prompt !== "string" || !binding.prompt.includes(`{${binding.key}}`)) throw new Error(`Generator "${id}" has an invalid list binding.`);
+      if (binding.scope !== undefined && (generator.output.type !== "world" || binding.scope !== "region")) throw new Error(`Generator "${id}" has an invalid list scope.`);
+      if (binding.tileRules !== undefined) {
+        const rules = binding.tileRules;
+        if (generator.output.type !== "world" || !rules || typeof rules !== "object" || Array.isArray(rules)
+          || Object.keys(rules).some(key => !["center", "related", "border", "coreEvent"].includes(key))
+          || !["select", "omit"].includes(rules.center)
+          || !["inherit", "vary", "select", "omit"].includes(rules.related)
+          || !["blend", "select", "omit"].includes(rules.border)
+          || (rules.coreEvent !== undefined && typeof rules.coreEvent !== "boolean")
+          || (rules.coreEvent && (rules.border !== "omit" || !["inherit", "omit"].includes(rules.related)))) {
+          throw new Error(`Generator "${id}" has invalid tile rules for "${binding.key}".`);
+        }
+      }
       if (listKeys.has(binding.key)) throw new Error(`Generator "${id}" has duplicate list binding "${binding.key}".`);
       listKeys.add(binding.key);
     }
@@ -128,12 +167,12 @@ export class FoundryGPTCore {
   }
 
   static conditionMatches(when, options) {
-    return !when || Object.entries(when).every(([key, value]) => options[key] === value);
+    return !when || Object.entries(when).every(([key, value]) => options[key] !== undefined && String(options[key]) === value);
   }
 
   static listOptionConditionMatches(option, options) {
     return !option || typeof option !== "object" || !option.when || Object.entries(option.when).every(([key, value]) =>
-      !Object.hasOwn(options, key) || options[key] === value);
+      !Object.hasOwn(options, key) || String(options[key]) === value);
   }
 
   static optionChoices(option, lists, options = {}, themeStates = this.themeStates(lists)) {
@@ -148,6 +187,14 @@ export class FoundryGPTCore {
       .filter(value => typeof value === "string" || this.matchesThemes(value, themeStates))
       .filter(value => typeof value === "string" ? !disabled.has(value) : value.enabled !== false && !disabled.has(value.value))
       .map(value => typeof value === "string" ? value : value.value).filter(value => typeof value === "string" && value.trim());
+  }
+
+  static sliderValue(option, value = option.default) {
+    if (typeof value !== "number" && (typeof value !== "string" || !value.trim())) throw new Error(`Invalid value for "${option.label}".`);
+    const number = typeof value === "number" ? value : Number(value);
+    if (!Number.isInteger(number) || number < option.min || number > option.max
+      || (number - option.min) % (option.step ?? 1) !== 0) throw new Error(`Invalid value for "${option.label}".`);
+    return number;
   }
 
   static generatorLists(id, generator, lists, options) {

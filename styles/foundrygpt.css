@@ -4,7 +4,7 @@
 .foundrygpt-app label { display: grid; gap: 0.25rem; }
 .foundrygpt-app .foundrygpt-toggle { display: flex; align-items: center; gap: 0.4rem; }
 .foundrygpt-app textarea { min-height: 8rem; resize: vertical; }
-.foundrygpt-actions { display: flex; gap: 0.5rem; justify-content: flex-end; }
+.foundrygpt-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: flex-end; }
 .foundrygpt-chat-log { min-height: 12rem; max-height: 20rem; overflow-y: auto; border: 1px solid var(--color-border-light-tertiary); padding: 0.5rem; }
 .foundrygpt-prompt-review textarea { width: 100%; min-height: 16rem; resize: vertical; }
 .foundrygpt-app .foundrygpt-lists { gap: 0.25rem; }

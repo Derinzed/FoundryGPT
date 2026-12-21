@@ -52,10 +52,31 @@ test("scene generation sends text and image requests using the configured keys",
   let npcPayload = { name: "NPC", description: "SCENE: A quiet forest", items: [] };
   const bundledJournals = readFileSync(new URL("../packs/foundrygpt-attributes.db", import.meta.url), "utf8")
     .trim().split(/\r?\n/).map(line => JSON.parse(line));
+  const regionalJournals = readFileSync(new URL("../packs/foundrygpt-world-regions.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line));
+  const tileJournals = readFileSync(new URL("../packs/foundrygpt-world-tiles.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line));
+  const recoveryJournals = JSON.parse(readFileSync(new URL("../data/world-journal-recovery.json", import.meta.url), "utf8"));
+  let brokenWorldJournals = true;
   const pack = {
+    locked: true,
     index: bundledJournals.map(journal => ({ _id: journal._id })),
     async getIndex() { packLoads += 1; },
-    async getDocument(id) { return bundledJournals.find(journal => journal._id === id); }
+    async getDocument(id) {
+      const journal = bundledJournals.find(entry => entry._id === id);
+      return brokenWorldJournals && recoveryJournals.some(entry => entry._id === id)
+        ? { ...journal, pages: [] } : journal;
+    }
+  };
+  const regionalPack = {
+    index: regionalJournals.map(journal => ({ _id: journal._id })),
+    async getIndex() {},
+    async getDocument(id) { return regionalJournals.find(journal => journal._id === id); }
+  };
+  const tilePack = {
+    index: tileJournals.map(journal => ({ _id: journal._id })),
+    async getIndex() {},
+    async getDocument(id) { return tileJournals.find(journal => journal._id === id); }
   };
   const settings = {
     lists: { sceneLocationKind: { enabled: true, options: ["Building", "Ship", "Outdoor"] } },
@@ -100,7 +121,9 @@ test("scene generation sends text and image requests using the configured keys",
         set: async (_module, key, value) => { settings[key] = value; }
       },
       packs: {
-        get: id => id === "FoundryGPT.foundrygpt-generation-lists" ? pack : undefined,
+        get: id => id === "FoundryGPT.foundrygpt-generation-lists" ? pack
+          : id === "FoundryGPT.foundrygpt-world-regions" ? regionalPack
+            : id === "FoundryGPT.foundrygpt-world-tiles" ? tilePack : undefined,
         *[Symbol.iterator]() { yield* itemPacks; }
       },
       folders: { find: predicate => folders.find(predicate) },
@@ -149,6 +172,7 @@ test("scene generation sends text and image requests using the configured keys",
   let holdText;
   let preFailure = false;
   t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url.endsWith("/data/world-journal-recovery.json")) return Response.json(recoveryJournals);
     const body = JSON.parse(options.body);
     const request = { url, authorization: options.headers.Authorization, body };
     const isPreGeneration = body.messages?.[0]?.content.startsWith("You prepare prompts for Foundry VTT generation.");
@@ -168,15 +192,40 @@ test("scene generation sends text and image requests using the configured keys",
   callbacks.init();
   assert.equal(defaultImageModel, "gpt-image-2.6-sunburst");
   assert.equal(defaultReviewPreparedPrompt, false);
+  delete settings.generators.world;
   await callbacks.ready();
+  brokenWorldJournals = false;
   assert.equal(settings.imageModel, "gpt-image-2.6-sunburst");
+  assert.equal(settings.generators.world.output.type, "world");
+  assert.ok(warnings.some(message => message.includes("using recovery definitions")));
+  const worldWindow = module.api.openGenerator("world");
+  const worldContext = await worldWindow._prepareContext();
+  assert.equal(worldContext.isWorld, true);
+  assert.deepEqual(
+    (({ min, max, step, value }) => ({ min, max, step, value }))(worldContext.generatorOptions[0]),
+    { min: 1, max: 1000, step: 1, value: 12 }
+  );
+  worldWindow.disableLists = true;
+  assert.equal((await worldWindow._prepareContext()).generatorOptions[0].value, 12);
+  const appPrototype = Object.getPrototypeOf(worldWindow);
+  const originalConsoleError = console.error;
+  appPrototype.render = () => Promise.reject(new Error("render failed"));
+  console.error = () => {};
+  try {
+    await assert.rejects(module.api.openGenerator("world"), /render failed/);
+    assert.ok(errors.some(message => message.includes("could not open the world generator")));
+  } finally {
+    delete appPrototype.render;
+    console.error = originalConsoleError;
+    errors.length = 0;
+  }
   const createdMacros = [];
   globals.game.user.isGM = true;
   globals.game.macros = { find: predicate => createdMacros.find(predicate) };
   globals.Macro.create = async data => { createdMacros.push(data); };
   await callbacks.ready();
   await callbacks.ready();
-  assert.equal(createdMacros.length, 5);
+  assert.equal(createdMacros.length, 6);
   assert.match(createdMacros.find(macro => macro.name === "Find Actor Text Fields").command, /api\.findActorTextFields/);
   globals.game.user.isGM = false;
   settings.imageModel = "dall-e-3";
@@ -786,8 +835,11 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(createdJournal.folder, "folder-JournalEntry");
 
   settings.lists.sceneShipType = { enabled: true, options: ["Custom legacy ship"] };
+  settings.generators.world = JSON.parse(bundledJournals.find(journal => journal._id === "fgptWorldProf001")
+    .pages[0].text.content.replace(/^<pre>|<\/pre>$/g, "")).world;
   editorFields.lists.value = JSON.stringify(settings.lists);
-  dialogs.push(bundledJournals.flatMap(journal => {
+  dialogs.push([...bundledJournals.filter(journal => journal._id !== "fgptWorldProf001"),
+    ...regionalJournals.filter(journal => journal._id !== "fgptWorldRegP001"), ...tileJournals].flatMap(journal => {
     const definitions = JSON.parse(journal.pages[0].text.content.replace(/^<pre>|<\/pre>$/g, ""));
     return Object.keys(definitions);
   }).map((_, index) => index));
@@ -798,6 +850,10 @@ test("scene generation sends text and image requests using the configured keys",
   assert.deepEqual(preview.buttons[0].callback(null, { form: { querySelectorAll: () => [{ value: "0" }, { value: "2" }] } }), [0, 2]);
   assert.equal(settings.importBackups.length, 1);
   assert.equal(settings.importProvenance.lists.sceneLocation.sourceId, "compendiums");
+  assert.ok(settings.lists.worldClimate.options.length);
+  assert.ok(settings.lists.worldEvent.options.length);
+  assert.ok(settings.generators.world.options.some(option => option.id === "borderTiles"));
+  assert.equal(settings.generators.world.lists.find(binding => binding.key === "worldEvent").tileRules.coreEvent, true);
   assert.ok(settings.lists.sceneLocation.options.some(option => option.value === "Merchant ship"));
   assert.deepEqual(settings.lists.sceneShipType.options, ["Custom legacy ship"]);
   assert.equal(settings.lists.sceneShipType.excludeFromAutomatic, undefined);

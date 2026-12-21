@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1360" viewBox="0 0 1680 1360" role="img" aria-labelledby="title description">
+<svg xmlns="http://www.w3.org/2000/svg" width="1680" height="1530" viewBox="0 0 1680 1530" role="img" aria-labelledby="title description">
   <title id="title">FoundryGPT module architecture</title>
-  <desc id="description">Architecture of FoundryGPT showing journal-defined data, client settings, generator UI, the text and image generation pipeline, OpenAI provider, system adapter, Foundry documents, generated files, and actor chat.</desc>
+  <desc id="description">Architecture of FoundryGPT showing journal-defined data, client settings, generator UI, text and image generation, the two-stage procedural world workflow, OpenAI provider, system adapter, Foundry documents, and actor chat.</desc>
   <defs>
     <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="strokeWidth">
       <path d="M0 0 L9 4.5 L0 9 Z" fill="#62748c"/>
@@ -33,7 +33,7 @@
     </style>
   </defs>
 
-  <rect class="bg" width="1680" height="1360"/>
+  <rect class="bg" width="1680" height="1530"/>
   <text class="title" x="48" y="58">FoundryGPT Architecture</text>
   <text class="subtitle" x="50" y="86">Foundry VTT 13 module  |  journal-driven configuration and trusted generation handlers</text>
 
@@ -79,7 +79,7 @@
   <path class="line" d="M1448 320 V350 H1150 V452"/>
 
   <text class="eyebrow" x="64" y="414">GENERATION ORCHESTRATION</text>
-  <text class="heading" x="64" y="440">One request flows through data-driven prompts and trusted code</text>
+  <text class="heading" x="64" y="440">Standard generation flows through data-driven prompts and trusted code</text>
 
   <rect class="step" x="64" y="458" width="274" height="145" rx="11"/>
   <rect class="step" x="378" y="458" width="274" height="145" rx="11"/>
@@ -167,5 +167,19 @@
   <text class="body" x="539" y="1245">OpenAI text provider</text>
   <path class="line" d="M730 1237 H790"/>
   <text class="body" x="804" y="1245">Append to actor notes + save chat transcript</text>
-  <text class="tiny" x="64" y="1320">Dashed lines denote API calls. Arrows denote data flow; PF2e behavior and document creation stay in trusted module code.</text>
+  <rect class="white" x="40" y="1312" width="1600" height="154" rx="14"/>
+  <text class="eyebrow" x="64" y="1341">TWO-STAGE WORLD GENERATOR</text>
+  <text class="cardtitle" x="64" y="1368">Seeded procedural journal</text>
+  <text class="small" x="64" y="1392">1–1000 linked location pages; no AI</text>
+  <text class="small" x="64" y="1412">Review and edit before continuing</text>
+  <path class="line" d="M385 1387 H445"/>
+  <text class="cardtitle" x="460" y="1368">Selected journal → AI batches</text>
+  <text class="small" x="460" y="1392">Prepared prompt, world bible, location text</text>
+  <text class="small" x="460" y="1412">Per-page checkpoints allow resuming</text>
+  <path class="line" d="M830 1387 H890"/>
+  <text class="cardtitle" x="905" y="1368">Optional location scene</text>
+  <text class="small" x="905" y="1392">Current location and NPC text prefill a map</text>
+  <text class="small" x="905" y="1412">Scene link is added back to the page</text>
+  <text class="mono" x="64" y="1445">generators\world.js  |  generators\world-ui.js  |  journal-defined world profile and lists</text>
+  <text class="tiny" x="64" y="1500">Dashed lines denote API calls. Arrows denote data flow; PF2e behavior and document creation stay in trusted module code.</text>
 </svg>

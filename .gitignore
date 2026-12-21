@@ -6,6 +6,12 @@
 !packs/*/[0-9][0-9][0-9][0-9][0-9][0-9]*.log
 packs/*/LOG
 packs/*/LOG.old
+packs/*/LOCK
+
+# Generated content stays local; retain empty folder placeholders.
+/Generated/**
+!/Generated/**/
+!/Generated/**/.gitkeep
 
 # Local dependency and tool caches
 node_modules/

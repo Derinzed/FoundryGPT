@@ -25,11 +25,12 @@ export const sceneGenerator = {
       throw new Error("FoundryGPT could not read the generated scene image dimensions.", { cause: error });
     }
     if (!image.naturalWidth || !image.naturalHeight) throw new Error("The generated scene image has invalid dimensions.");
-    await Scene.create({
+    const scene = await Scene.create({
       name, folder: await generationFolder("Scene"), img: imagePath, background: { src: imagePath }, padding: generator.output.rules.padding,
       width: image.naturalWidth, height: image.naturalHeight,
       grid: { type: CONST.GRID_TYPES[generator.output.rules.grid.toUpperCase()] }
     });
     ui.notifications.info(`FoundryGPT created scene "${name}".`);
+    return scene;
   }
 };

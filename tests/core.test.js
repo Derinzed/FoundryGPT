@@ -192,16 +192,20 @@ test("template JSON is validated", () => {
   assert.throws(() => FoundryGPTCore.parseTemplateJson("[]"), /Invalid list template JSON/);
 });
 
-test("the single list compendium contains named journals with complete list pages", () => {
+test("the list compendiums contain named journals with complete list pages", () => {
   const manifest = JSON.parse(readFileSync(new URL("../module.json", import.meta.url), "utf8"));
   const packs = manifest.packs.filter(pack => pack.type === "JournalEntry");
-  assert.deepEqual(packs.map(pack => pack.path), ["packs/foundrygpt-attributes"]);
+  assert.deepEqual(packs.map(pack => pack.path).sort(), ["packs/foundrygpt-attributes", "packs/foundrygpt-world-regions", "packs/foundrygpt-world-tiles"]);
   const path = new URL("../packs/foundrygpt-attributes.db", import.meta.url);
   const lines = readFileSync(path, "utf8").trim().split(/\r?\n/).filter(Boolean);
   const journals = lines.map(line => JSON.parse(line));
   assert.deepEqual(journals.map(journal => journal.name).sort(), [
-    "Character Levels", "Items", "Location Types", "NPC Traits", "Quests", "Scenes", "Factions, Threats and Technology", "Generator Profiles", "Starship Shapes"
+    "Character Levels", "Items", "Location Types", "NPC Traits", "Quests", "Scenes", "Factions, Threats and Technology", "Generator Profiles", "Starship Shapes", "World Attributes", "World Generator"
   ].sort());
+  journals.push(...readFileSync(new URL("../packs/foundrygpt-world-regions.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line)));
+  journals.push(...readFileSync(new URL("../packs/foundrygpt-world-tiles.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line)));
   const keys = new Set();
   for (const journal of journals) {
     assert.match(journal._id, /^[A-Za-z0-9]{16}$/);
@@ -225,7 +229,8 @@ test("the single list compendium contains named journals with complete list page
 });
 
 test("every major generation has fully defined compendium lists", () => {
-  const lines = readFileSync(new URL("../packs/foundrygpt-attributes.db", import.meta.url), "utf8").trim().split(/\r?\n/);
+  const lines = ["../packs/foundrygpt-attributes.db", "../packs/foundrygpt-world-regions.db"]
+    .flatMap(path => readFileSync(new URL(path, import.meta.url), "utf8").trim().split(/\r?\n/));
   const combined = Object.assign({}, ...lines.map(line => {
     const journal = JSON.parse(line);
     if (journal.flags.FoundryGPT.kind !== "lists") return {};
@@ -236,7 +241,7 @@ test("every major generation has fully defined compendium lists", () => {
     "npcRace", "npcGender", "npcAge", "npcClass", "npcAppearance",
     "itemType", "itemMaterial", "itemRarity", "itemPower",
     "questObjective", "questAntagonist", "questReward",
-    "sciTech", "factionType", "threatType", "npcLevel", "itemCondition", "starshipShape"
+    "sciTech", "factionType", "threatType", "npcLevel", "itemCondition", "starshipShape", "worldClimate", "worldEvent"
   ]) {
     assert.ok(combined[key]?.options?.length >= 3, `${key} should be fully defined`);
   }

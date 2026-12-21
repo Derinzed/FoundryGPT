@@ -155,7 +155,7 @@
       <label>Options (JSON)<textarea name="generatorOptions" rows="8">{{editor.options}}</textarea></label>
       <label>List bindings and option conditions (JSON)<textarea name="generatorLists" rows="12">{{editor.lists}}</textarea></label>
       <label><input type="checkbox" name="generatorOtherLists" {{#if editor.includeOtherLists}}checked{{/if}}> Include other compatible lists</label>
-      <p>Each list binding has a key and prompt containing its {key}; optional when conditions map option IDs to selected values. Options use choices or sourceList. Options and object-valued choices can use theme or themes.</p>
+      <p>Each list binding has a key and prompt containing its {key}; optional when conditions map option IDs to selected values. Options use choices, sourceList, or a slider such as <code>{"id":"count","label":"Count","type":"slider","min":1,"max":1000,"step":1,"default":12}</code>. Options and object-valued choices can use theme or themes. World rules accept a batchSize (1–20) and biblePrompt.</p>
       </details>
       <button type="button" data-action="save-generator"><i class="fas fa-save"></i> Save Generator</button>
       <label>

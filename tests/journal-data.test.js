@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mergeImportedList, readJournalDefinitions } from "../scripts/journal-data.js";
+import { prepareWorldJournalRecovery, recoverWorldJournals } from "../scripts/world-journal-recovery.js";
 import { FoundryGPTCore } from "../scripts/core.js";
 import "./support/bundled-data.js";
 
@@ -45,4 +47,40 @@ test("explicit compatibility overrides legacy key prefixes", () => {
   assert.deepEqual(Object.keys(FoundryGPTCore.listsForType("scene", lists)), ["itemShared"]);
   assert.deepEqual(Object.keys(FoundryGPTCore.listsForType("quest", lists)), ["itemShared", "custom"]);
   assert.deepEqual(Object.keys(FoundryGPTCore.listsForType("npc", lists)), ["itemShared", "npcLegacy"]);
+});
+
+test("world recovery data matches the journal sources and respects the compendium lock", async () => {
+  const source = readFileSync(new URL("../packs/foundrygpt-attributes.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line));
+  const recovery = JSON.parse(readFileSync(new URL("../data/world-journal-recovery.json", import.meta.url), "utf8"));
+  const ids = new Set(recovery.map(entry => entry._id));
+  assert.deepEqual(recovery, source.filter(entry => ids.has(entry._id)));
+  const empty = recovery.map(entry => ({
+    id: entry._id, name: entry.name, flags: structuredClone(entry.flags), pages: [],
+    async createEmbeddedDocuments(type, pages) {
+      assert.equal(type, "JournalEntryPage");
+      assert.ok(pages.every(page => page._id === undefined));
+      this.pages.push(...pages);
+      return pages;
+    }
+  }));
+  const existing = { id: "another-journal", pages: [{ name: "Keep" }] };
+  const documents = [...empty, existing];
+  const targets = prepareWorldJournalRecovery(documents, recovery);
+  assert.equal(targets.length, 2);
+  await assert.rejects(() => recoverWorldJournals({ locked: true }, documents, recovery), /Unlock/);
+  assert.ok(empty.every(entry => entry.pages.length === 0));
+  assert.equal(await recoverWorldJournals({ locked: false }, documents, recovery), 2);
+  assert.equal(readJournalDefinitions(documents).generators.world.output.type, "world");
+  assert.ok(readJournalDefinitions(documents).lists.worldTerrain);
+  assert.deepEqual(existing.pages, [{ name: "Keep" }]);
+  assert.equal(await recoverWorldJournals({ locked: true }, documents, recovery), 0);
+});
+
+test("world recovery rejects incomplete data and unexpected target metadata", () => {
+  const recovery = JSON.parse(readFileSync(new URL("../data/world-journal-recovery.json", import.meta.url), "utf8"));
+  const target = { id: recovery[0]._id, flags: recovery[0].flags, pages: [] };
+  assert.throws(() => prepareWorldJournalRecovery([target], recovery.slice(0, 1)), /incomplete/);
+  const altered = { ...target, flags: { FoundryGPT: { kind: "lists" } } };
+  assert.throws(() => prepareWorldJournalRecovery([altered], recovery), /unexpected metadata/);
 });

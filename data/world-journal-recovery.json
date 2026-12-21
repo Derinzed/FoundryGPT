@@ -1,0 +1,74 @@
+[
+  {
+    "_id": "fgptWorldProf001",
+    "name": "World Generator",
+    "ownership": {
+      "default": 0
+    },
+    "folder": null,
+    "sort": 0,
+    "permission": {
+      "default": 0
+    },
+    "flags": {
+      "FoundryGPT": {
+        "kind": "generators",
+        "schemaVersion": 1
+      }
+    },
+    "pages": [
+      {
+        "_id": "fgptWorldProPg01",
+        "name": "World Generator Definitions",
+        "type": "text",
+        "text": {
+          "content": "<pre>{\n  \"world\": {\n    \"label\": \"World\",\n    \"basePrompt\": \"Create an original tabletop role-playing world using these procedural location details.\",\n    \"options\": [\n      {\n        \"id\": \"tileCount\",\n        \"label\": \"Number of unique tiles\",\n        \"type\": \"slider\",\n        \"min\": 1,\n        \"max\": 1000,\n        \"step\": 1,\n        \"default\": 12\n      }\n    ],\n    \"lists\": [\n      {\n        \"key\": \"worldRegion\",\n        \"prompt\": \"Region: {worldRegion}.\"\n      },\n      {\n        \"key\": \"worldTerrain\",\n        \"prompt\": \"Terrain: {worldTerrain}.\"\n      },\n      {\n        \"key\": \"worldLocation\",\n        \"prompt\": \"Location type: {worldLocation}.\"\n      },\n      {\n        \"key\": \"worldPurpose\",\n        \"prompt\": \"Location importance: {worldPurpose}.\"\n      },\n      {\n        \"key\": \"worldFeature\",\n        \"prompt\": \"Notable feature: {worldFeature}.\"\n      },\n      {\n        \"key\": \"worldNpc\",\n        \"prompt\": \"Potential NPC role: {worldNpc}.\"\n      }\n    ],\n    \"includeOtherLists\": true,\n    \"output\": {\n      \"type\": \"world\",\n      \"rules\": {\n        \"batchSize\": 4,\n        \"biblePrompt\": \"Describe the world identity, a few factions, and the tensions connecting its regions. Keep it adaptable to every location.\",\n        \"loopChance\": 0.25,\n        \"sections\": {\n          \"overview\": \"World Overview\",\n          \"concept\": \"World Concept\",\n          \"location\": \"Location {number}\",\n          \"procedural\": \"Procedural Details\",\n          \"connections\": \"Connections\",\n          \"bible\": \"World Bible\",\n          \"npcs\": \"NPCs\",\n          \"sceneButton\": \"Generate Scene for this Location\"\n        }\n      }\n    },\n    \"preGenerationPrompt\": \"Rewrite the supplied generator inputs as a clear worldbuilding prompt. Preserve the user request and selections without generating the world. Return only the prompt.\",\n    \"textPrompt\": \"Write an evocative, concise, playable location description and memorable NPCs. Tie each location to the world bible and its edited procedural details.\",\n    \"imagePrompt\": \"World journals are text-only; generate a scene separately from a location page.\"\n  }\n}</pre>",
+          "format": 1
+        },
+        "sort": 0,
+        "title": {
+          "show": true,
+          "level": 1
+        },
+        "flags": {}
+      }
+    ],
+    "categories": []
+  },
+  {
+    "_id": "fgptWorldList001",
+    "name": "World Attributes",
+    "ownership": {
+      "default": 0
+    },
+    "folder": null,
+    "sort": 0,
+    "permission": {
+      "default": 0
+    },
+    "flags": {
+      "FoundryGPT": {
+        "kind": "lists",
+        "schemaVersion": 1
+      }
+    },
+    "pages": [
+      {
+        "_id": "fgptWorldLstPg01",
+        "name": "World Attributes Definitions",
+        "type": "text",
+        "text": {
+          "content": "<pre>{\n  \"worldTerrain\": {\n    \"label\": \"World Terrain\",\n    \"enabled\": true,\n    \"generators\": [\n      \"world\"\n    ],\n    \"options\": [\n      \"Forest\",\n      \"Mountain\",\n      \"Desert\",\n      \"Wetland\",\n      \"Coast\",\n      \"Plains\",\n      \"Underground\",\n      {\n        \"value\": \"Space\",\n        \"theme\": \"Sci-Fi\"\n      },\n      {\n        \"value\": \"Artificial habitat\",\n        \"theme\": \"Sci-Fi\"\n      }\n    ]\n  },\n  \"worldLocation\": {\n    \"label\": \"World Location Type\",\n    \"enabled\": true,\n    \"generators\": [\n      \"world\"\n    ],\n    \"options\": [\n      \"Settlement\",\n      \"Ruins\",\n      \"Wilderness\",\n      \"Stronghold\",\n      \"Crossroads\",\n      \"Sanctuary\",\n      {\n        \"value\": \"Starship\",\n        \"theme\": \"Sci-Fi\"\n      },\n      {\n        \"value\": \"Space station\",\n        \"theme\": \"Sci-Fi\"\n      }\n    ]\n  },\n  \"worldFeature\": {\n    \"label\": \"World Notable Feature\",\n    \"enabled\": true,\n    \"generators\": [\n      \"world\"\n    ],\n    \"options\": [\n      \"Ancient monument\",\n      \"Unusual landmark\",\n      \"Hidden passage\",\n      \"Dangerous weather\",\n      \"Valuable resource\",\n      \"Mysterious signal\",\n      \"Sacred site\",\n      \"Abandoned machinery\"\n    ]\n  },\n  \"worldNpc\": {\n    \"label\": \"World NPC Role\",\n    \"enabled\": true,\n    \"generators\": [\n      \"world\"\n    ],\n    \"options\": [\n      \"Guide\",\n      \"Merchant\",\n      \"Guardian\",\n      \"Scholar\",\n      \"Explorer\",\n      \"Local leader\",\n      \"Outcast\",\n      \"Rival\"\n    ]\n  },\n  \"worldRegion\": {\n    \"label\": \"World Region\",\n    \"enabled\": true,\n    \"generators\": [\n      \"world\"\n    ],\n    \"options\": [\n      \"Highlands\",\n      \"Lowlands\",\n      \"Frontier\",\n      \"Coastal region\",\n      \"Heartland\",\n      \"Deep wilds\",\n      {\n        \"value\": \"Outer system\",\n        \"theme\": \"Sci-Fi\"\n      },\n      {\n        \"value\": \"Orbital zone\",\n        \"theme\": \"Sci-Fi\"\n      }\n    ]\n  },\n  \"worldPurpose\": {\n    \"label\": \"World Location Importance\",\n    \"enabled\": true,\n    \"generators\": [\n      \"world\"\n    ],\n    \"options\": [\n      \"Major point of interest\",\n      \"Regional landmark\",\n      \"Connecting route\",\n      \"Hidden location\"\n    ]\n  }\n}</pre>",
+          "format": 1
+        },
+        "sort": 0,
+        "title": {
+          "show": true,
+          "level": 1
+        },
+        "flags": {}
+      }
+    ],
+    "categories": []
+  }
+]

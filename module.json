@@ -1,7 +1,7 @@
 {
   "id": "FoundryGPT",
   "title": "FoundryGPT",
-  "description": "Opt-in AI-assisted scene, NPC, item, quest, and conversation generation for Foundry VTT.",
+  "description": "Opt-in procedural world and AI-assisted scene, NPC, item, quest, and conversation generation for Foundry VTT.",
   "version": "1.0.0",
   "compatibility": {
     "minimum": "13",
@@ -27,6 +27,26 @@
     }
   ],
   "packs": [
+    {
+      "name": "foundrygpt-world-tiles",
+      "label": "FoundryGPT World Tile Rules",
+      "path": "packs/foundrygpt-world-tiles",
+      "type": "JournalEntry",
+      "ownership": {
+        "PLAYER": "NONE",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
+      "name": "foundrygpt-world-regions",
+      "label": "FoundryGPT World Regions",
+      "path": "packs/foundrygpt-world-regions",
+      "type": "JournalEntry",
+      "ownership": {
+        "PLAYER": "NONE",
+        "ASSISTANT": "OWNER"
+      }
+    },
     {
       "name": "foundrygpt-generation-lists",
       "label": "FoundryGPT Generation Lists",
