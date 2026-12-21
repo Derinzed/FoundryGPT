@@ -21,6 +21,7 @@ test("journal kinds and versions are validated while legacy list journals remain
   assert.throws(() => readJournalDefinitions([legacy, legacy]), /Duplicate lists definition/);
   assert.throws(() => readJournalDefinitions([journal("unknown", {})]), /Unknown journal kind/);
   assert.throws(() => readJournalDefinitions([journal("lists", { custom: { ...list, generators: [5] } })]), /invalid generator compatibility/);
+  assert.throws(() => readJournalDefinitions([journal("lists", { custom: { ...list, when: { kind: 2 } } })]), /invalid option condition/);
 });
 
 test("list imports preserve matching selections without retaining removed option values", () => {

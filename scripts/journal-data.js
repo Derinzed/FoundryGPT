@@ -46,6 +46,10 @@ export function validateList(key, list) {
     || list.generators.some(id => typeof id !== "string" || !id.trim()))) {
     throw new Error(`List "${key}" has invalid generator compatibility.`);
   }
+  if (list.when !== undefined && (!list.when || typeof list.when !== "object" || Array.isArray(list.when)
+    || Object.entries(list.when).some(([option, value]) => !option.trim() || typeof value !== "string" || !value.trim()))) {
+    throw new Error(`List "${key}" has an invalid option condition.`);
+  }
   if (list.options.some(option => typeof option !== "string"
     && (!option || typeof option !== "object" || typeof option.value !== "string"))) {
     throw new Error(`List "${key}" has invalid options.`);

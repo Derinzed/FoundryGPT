@@ -394,6 +394,38 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(sceneContext.isScene, true);
   assert.deepEqual(sceneContext.listRows.map(row => row.key), ["sceneLocation", "sceneWorld", "sciTech"]);
   assert.deepEqual(sceneContext.listRows.map(row => row.label), ["Surrounding Setting", "Setting Genre", "Technology"]);
+  const previousThemeStates = settings.themeStates;
+  const previousOptionValues = structuredClone(generator.optionValues);
+  const previousSceneDefinition = settings.generators.scene;
+  settings.generators.scene = {
+    ...previousSceneDefinition,
+    options: [...previousSceneDefinition.options, { id: "drive", label: "Drive", theme: "Sci-Fi", choices: ["Warp"] }]
+  };
+  settings.lists.starshipShape = FoundryGPTCore.defaultLists().starshipShape;
+  settings.themeStates = { Fantasy: true, "Sci-Fi": false };
+  generator.optionValues = { sceneScale: "location", locationKind: "Starship" };
+  const fantasyScene = await generator._prepareContext();
+  assert.ok(!fantasyScene.generatorOptions.find(option => option.id === "locationKind").choices.some(choice => choice.value === "Starship"));
+  assert.ok(!fantasyScene.generatorOptions.some(option => option.id === "drive"));
+  assert.equal(generator.optionValues.locationKind, "Building");
+  assert.ok(!fantasyScene.listRows.some(row => row.key === "starshipShape"));
+  await assert.rejects(() => module.api.generate("scene", "", { sceneScale: "location", locationKind: "Starship" }), /Invalid choice for "Location category"/);
+  settings.themeStates = { Fantasy: false, "Sci-Fi": true };
+  generator.optionValues.locationKind = "Starship";
+  const starshipScene = await generator._prepareContext();
+  assert.ok(starshipScene.generatorOptions.find(option => option.id === "locationKind").choices.some(choice => choice.value === "Starship"));
+  assert.ok(starshipScene.generatorOptions.some(option => option.id === "drive"));
+  assert.ok(starshipScene.listRows.some(row => row.key === "starshipShape"));
+  await module.api.generate("scene", "", { sceneScale: "location", locationKind: "Starship" });
+  assert.match(requests.splice(0)[0].body.messages[1].content, /Starship hull shape:/);
+  generator.optionValues.locationKind = "Ship";
+  assert.ok(!(await generator._prepareContext()).listRows.some(row => row.key === "starshipShape"));
+  await module.api.generate("scene", "", { sceneScale: "location", locationKind: "Ship" });
+  assert.doesNotMatch(requests.splice(0)[0].body.messages[1].content, /Starship hull shape:/);
+  settings.generators.scene = previousSceneDefinition;
+  settings.themeStates = previousThemeStates;
+  generator.optionValues = previousOptionValues;
+  delete settings.lists.starshipShape;
   settings.lists.sciTech.enabled = false;
   assert.deepEqual((await generator._prepareContext()).listRows.map(row => row.key), ["sceneLocation", "sceneWorld"]);
   const handlers = {};

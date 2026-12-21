@@ -25,17 +25,13 @@ function updateGenerationDisplays() {
 }
 
 function getThemeStates(lists) {
-  return FoundryGPTCore.themeStates(lists, game.settings.get(MODULE_ID, "themeStates") ?? {});
+  return FoundryGPTCore.themeStates(lists, game.settings.get(MODULE_ID, "themeStates") ?? {},
+    game.settings.get(MODULE_ID, "generators") ?? {});
 }
 
-function getGenerationLists() {
-  const lists = game.settings.get(MODULE_ID, "lists");
-  return FoundryGPTCore.listsWithThemes(lists, getThemeStates(lists));
-}
-
-function includeGeneratorOption(generator, option, options, disableLists) {
+function includeGeneratorOption(generator, option, options, disableLists, themeStates) {
   if (disableLists && (option.sourceList || option.disableWithLists || (generator.output.type === "scene" && option.id === "sceneScale" && option.disableWithLists === undefined))) return false;
-  return FoundryGPTCore.conditionMatches(option.when, options);
+  return FoundryGPTCore.matchesThemes(option, themeStates) && FoundryGPTCore.conditionMatches(option.when, options);
 }
 
 class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicationMixin(foundry.applications.api.ApplicationV2) {
@@ -61,13 +57,15 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
   }
 
   async _prepareContext() {
-    const lists = this.disableLists ? {} : getGenerationLists();
+    const storedLists = game.settings.get(MODULE_ID, "lists");
+    const themeStates = getThemeStates(storedLists);
+    const lists = this.disableLists ? {} : FoundryGPTCore.listsWithThemes(storedLists, themeStates);
     const generator = getGenerator(this.type);
     const generatorOptions = [];
     const activeOptions = {};
     for (const option of generator.options) {
-      if (!includeGeneratorOption(generator, option, activeOptions, this.disableLists)) continue;
-      const choices = FoundryGPTCore.optionChoices(option, lists, activeOptions);
+      if (!includeGeneratorOption(generator, option, activeOptions, this.disableLists, themeStates)) continue;
+      const choices = FoundryGPTCore.optionChoices(option, lists, activeOptions, themeStates);
       if (!choices.includes(this.optionValues[option.id])) {
         this.optionValues[option.id] = choices.includes(option.default) ? option.default : choices[0];
       }
@@ -82,7 +80,8 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
     }
     const relevant = FoundryGPTCore.generatorLists(this.type, generator, lists, activeOptions);
     for (const option of generator.options) {
-      if (option.sourceList && FoundryGPTCore.conditionMatches(option.when, activeOptions) && lists[option.sourceList]) {
+      if (option.sourceList && includeGeneratorOption(generator, option, activeOptions, this.disableLists, themeStates)
+        && lists[option.sourceList] && FoundryGPTCore.conditionMatches(lists[option.sourceList].when, activeOptions)) {
         relevant[option.sourceList] = FoundryGPTCore.filterListOptions(lists[option.sourceList],
           value => FoundryGPTCore.listOptionConditionMatches(value, activeOptions));
       }
@@ -412,8 +411,10 @@ class FoundryGPTSettings extends foundry.applications.api.HandlebarsApplicationM
     });
     this.element.querySelector('[data-action="save-settings"]')?.addEventListener("click", async () => {
       try {
-        await this.saveSettings();
-        ui.notifications.info("FoundryGPT settings saved.");
+        const themesChanged = await this.saveSettings();
+        ui.notifications.info(themesChanged
+          ? "FoundryGPT settings saved. Reopen generator windows to refresh their theme-dependent options."
+          : "FoundryGPT settings saved.");
       } catch (error) {
         console.error("FoundryGPT | Settings save failed", error);
         ui.notifications.error(`FoundryGPT settings could not be saved: ${error.message}`);
@@ -592,6 +593,8 @@ class FoundryGPTSettings extends foundry.applications.api.HandlebarsApplicationM
     await game.settings.set(MODULE_ID, "actorNotesPath", value("actorNotesPath").trim());
     await game.settings.set(MODULE_ID, "themeStates", { ...(game.settings.get(MODULE_ID, "themeStates") ?? {}), ...Object.fromEntries(nextThemes) });
     await game.settings.set(MODULE_ID, "lists", lists);
+    return Object.keys(previousThemes).length !== nextThemes.size
+      || [...nextThemes].some(([theme, enabled]) => previousThemes[theme] !== enabled);
   }
 }
 
@@ -816,12 +819,14 @@ async function generate(type, override = "", options = {}, { disableLists = fals
 async function generateContent(type, override, options, disableLists) {
   const generator = getGenerator(type);
   const reviewPreparedPrompt = game.settings.get(MODULE_ID, "reviewPreparedPrompt");
-  const lists = disableLists ? {} : getGenerationLists();
+  const storedLists = game.settings.get(MODULE_ID, "lists");
+  const themeStates = getThemeStates(storedLists);
+  const lists = disableLists ? {} : FoundryGPTCore.listsWithThemes(storedLists, themeStates);
   const selectedOptions = {};
   for (const option of generator.options) {
-    if (!includeGeneratorOption(generator, option, selectedOptions, disableLists)) continue;
-    const choices = FoundryGPTCore.optionChoices(option, lists, selectedOptions);
-    if (!choices.length) throw new Error(`No enabled choices for "${option.label}". Import or enable its list in settings.`);
+    if (!includeGeneratorOption(generator, option, selectedOptions, disableLists, themeStates)) continue;
+    const choices = FoundryGPTCore.optionChoices(option, lists, selectedOptions, themeStates);
+    if (!choices.length) throw new Error(`No enabled choices for "${option.label}". Check its themes or source list in settings.`);
     const value = options[option.id] ?? (choices.includes(option.default) ? option.default : choices[0]);
     if (!choices.includes(value)) throw new Error(`Invalid choice for "${option.label}": ${value}`);
     selectedOptions[option.id] = value;

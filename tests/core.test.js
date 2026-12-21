@@ -118,6 +118,7 @@ test("list labels use readable built-in names and custom labels", () => {
 
 test("theme toggle updates only matching lists", () => {
   const lists = FoundryGPTCore.defaultLists();
+  assert.equal(FoundryGPTCore.themeStates(lists)["Sci-Fi"], false);
   const disabled = FoundryGPTCore.applyTheme(lists, "Fantasy", false);
   assert.equal(disabled.npcRace.enabled, false);
   assert.equal(disabled.sciTech.enabled, false);
@@ -199,7 +200,7 @@ test("the single list compendium contains named journals with complete list page
   const lines = readFileSync(path, "utf8").trim().split(/\r?\n/).filter(Boolean);
   const journals = lines.map(line => JSON.parse(line));
   assert.deepEqual(journals.map(journal => journal.name).sort(), [
-    "Character Levels", "Items", "Location Types", "NPC Traits", "Quests", "Scenes", "Factions, Threats and Technology", "Generator Profiles"
+    "Character Levels", "Items", "Location Types", "NPC Traits", "Quests", "Scenes", "Factions, Threats and Technology", "Generator Profiles", "Starship Shapes"
   ].sort());
   const keys = new Set();
   for (const journal of journals) {
@@ -235,7 +236,7 @@ test("every major generation has fully defined compendium lists", () => {
     "npcRace", "npcGender", "npcAge", "npcClass", "npcAppearance",
     "itemType", "itemMaterial", "itemRarity", "itemPower",
     "questObjective", "questAntagonist", "questReward",
-    "sciTech", "factionType", "threatType", "npcLevel", "itemCondition"
+    "sciTech", "factionType", "threatType", "npcLevel", "itemCondition", "starshipShape"
   ]) {
     assert.ok(combined[key]?.options?.length >= 3, `${key} should be fully defined`);
   }

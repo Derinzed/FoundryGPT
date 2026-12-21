@@ -80,7 +80,7 @@ test("built-in generators use valid create-only definitions", () => {
 test("location category filters a shared attribute and quests can reuse it", () => {
   const lists = bundledLists("fgptLocation0001");
   const generator = FoundryGPTCore.defaultGenerators().scene;
-  assert.deepEqual(FoundryGPTCore.optionChoices(generator.options[1], lists), ["Building", "Ship", "Outdoor"]);
+  assert.deepEqual(FoundryGPTCore.optionChoices(generator.options[1], lists), ["Building", "Ship", "Outdoor", "Starship"]);
   const ship = { sceneScale: "location", locationKind: "Ship" };
   assert.deepEqual(Object.keys(FoundryGPTCore.generatorLists("scene", generator, lists, ship)), ["sceneLocation"]);
   const prompt = FoundryGPTCore.buildGeneratorPrompt("scene", generator, lists, ship, "", () => 0);
@@ -90,6 +90,49 @@ test("location category filters a shared attribute and quests can reuse it", () 
   const quest = FoundryGPTCore.defaultGenerators().quest;
   assert.equal(FoundryGPTCore.generatorLists("quest", quest, lists, {}).sceneLocation.options.length, lists.sceneLocation.options.length);
   assert.deepEqual(Object.keys(FoundryGPTCore.generatorLists("scene", generator, lists, { sceneScale: "world" })), []);
+});
+
+test("generator options and choices honor their theme states", () => {
+  const generator = {
+    label: "Example", basePrompt: "Create a thing.", lists: [], output: { type: "item" },
+    options: [
+      { id: "kind", label: "Kind", choices: ["Common", { value: "Starship", theme: "Sci-Fi" }], default: "Starship" },
+      { id: "drive", label: "Drive", theme: "Sci-Fi", choices: ["Warp"] }
+    ]
+  };
+  FoundryGPTCore.validateGenerator("example", generator);
+  assert.deepEqual(FoundryGPTCore.themeStates({}, {}, { example: generator }), { "Sci-Fi": true });
+  assert.deepEqual(FoundryGPTCore.optionChoices(generator.options[0], {}, {}, { "Sci-Fi": false }), ["Common"]);
+  assert.deepEqual(FoundryGPTCore.optionChoices(generator.options[0], {}, {}, { "Sci-Fi": true }), ["Common", "Starship"]);
+  assert.equal(FoundryGPTCore.matchesThemes(generator.options[1], { "Sci-Fi": false }), false);
+  assert.deepEqual(FoundryGPTCore.optionChoices(generator.options[1], {}, {}, { "Sci-Fi": false }), []);
+  const sourceLists = { kinds: { enabled: true, options: ["Ship", { value: "Starship", theme: "Sci-Fi" }] } };
+  assert.deepEqual(FoundryGPTCore.optionChoices({ sourceList: "kinds" }, sourceLists, {}, { "Sci-Fi": false }), ["Ship"]);
+  sourceLists.kinds.when = { scale: "location" };
+  assert.deepEqual(FoundryGPTCore.optionChoices({ sourceList: "kinds" }, sourceLists, { scale: "world" }, { "Sci-Fi": true }), []);
+  assert.deepEqual(FoundryGPTCore.optionChoices({ sourceList: "kinds" }, sourceLists, { scale: "location" }, { "Sci-Fi": true }), ["Ship", "Starship"]);
+  assert.equal(FoundryGPTCore.matchesThemes({ themes: ["Fantasy", "Sci-Fi"] }, { Fantasy: false, "Sci-Fi": true }), true);
+  assert.throws(() => FoundryGPTCore.validateGenerator("example", {
+    ...generator, options: [{ id: "kind", label: "Kind", choices: [{ value: "Bad", themes: [3] }] }]
+  }), /themes must be non-empty strings/);
+});
+
+test("starship shapes are available only for a Sci-Fi starship", () => {
+  const generator = FoundryGPTCore.defaultGenerators().scene;
+  const allLists = FoundryGPTCore.defaultLists();
+  const science = FoundryGPTCore.listsWithThemes(allLists, { Fantasy: false, "Sci-Fi": true });
+  const fantasy = FoundryGPTCore.listsWithThemes(allLists, { Fantasy: true, "Sci-Fi": false });
+  const selected = { sceneScale: "location", locationKind: "Starship" };
+  assert.ok(FoundryGPTCore.generatorLists("scene", generator, science, selected).starshipShape.enabled);
+  assert.equal(FoundryGPTCore.generatorLists("scene", generator, fantasy, selected).starshipShape.enabled, false);
+  for (const options of [{ sceneScale: "location", locationKind: "Ship" }, { sceneScale: "location", locationKind: "Building" }, { sceneScale: "world" }]) {
+    assert.equal(FoundryGPTCore.generatorLists("scene", generator, science, options).starshipShape, undefined);
+  }
+  const oldGenerator = { ...generator, lists: generator.lists.filter(binding => binding.key !== "starshipShape") };
+  assert.equal(FoundryGPTCore.generatorLists("scene", oldGenerator, science, { sceneScale: "location", locationKind: "Ship" }).starshipShape, undefined);
+  assert.ok(FoundryGPTCore.generatorLists("scene", oldGenerator, science, selected).starshipShape.enabled);
+  assert.match(FoundryGPTCore.buildGeneratorPrompt("scene", generator, science, selected, "", () => 0), /Starship hull shape: Wedge-shaped/);
+  assert.doesNotMatch(FoundryGPTCore.buildPrompt("scene", science, "", () => 0), /Starship hull shape/i);
 });
 
 test("generator conditions only depend on defined earlier options", () => {

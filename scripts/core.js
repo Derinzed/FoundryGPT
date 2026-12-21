@@ -96,12 +96,21 @@ export class FoundryGPTCore {
     for (const option of generator.options) {
       if (!/^[a-zA-Z][a-zA-Z0-9_]*$/.test(option.id ?? "") || optionIds.has(option.id)) throw new Error(`Generator "${id}" has an invalid or duplicate option ID.`);
       if (typeof option.label !== "string" || !option.label.trim()) throw new Error(`Option "${option.id}" needs a label.`);
+      this.listThemes(option);
       if (option.sourceList) {
         if (typeof option.sourceList !== "string") throw new Error(`Option "${option.id}" has an invalid source list.`);
-      } else if (!Array.isArray(option.choices) || !option.choices.length || option.choices.some(value => typeof value !== "string" || !value.trim())) {
-        throw new Error(`Option "${option.id}" needs non-empty string choices or a sourceList.`);
+      } else if (!Array.isArray(option.choices) || !option.choices.length || option.choices.some(choice => {
+        const value = typeof choice === "string" ? choice : choice?.value;
+        if (typeof value !== "string" || !value.trim() || (typeof choice !== "string"
+          && (!choice || typeof choice !== "object" || Array.isArray(choice)
+            || (choice.enabled !== undefined && typeof choice.enabled !== "boolean")))) return true;
+        if (typeof choice !== "string") this.listThemes(choice);
+        return false;
+      })) {
+        throw new Error(`Option "${option.id}" needs valid choices or a sourceList.`);
       }
-      if (option.default !== undefined && (typeof option.default !== "string" || (!option.sourceList && !option.choices.includes(option.default)))) throw new Error(`Option "${option.id}" has an invalid default.`);
+      if (option.default !== undefined && (typeof option.default !== "string" || (!option.sourceList
+        && !option.choices.some(choice => (typeof choice === "string" ? choice : choice.value) === option.default)))) throw new Error(`Option "${option.id}" has an invalid default.`);
       if (option.disableWithLists !== undefined && typeof option.disableWithLists !== "boolean") throw new Error(`Option "${option.id}" has an invalid disableWithLists flag.`);
       if (option.when && Object.keys(option.when).some(key => !optionIds.has(key))) throw new Error(`Option "${option.id}" may only depend on an earlier option.`);
       optionIds.add(option.id);
@@ -127,12 +136,16 @@ export class FoundryGPTCore {
       !Object.hasOwn(options, key) || options[key] === value);
   }
 
-  static optionChoices(option, lists, options = {}) {
-    if (!option.sourceList) return option.choices;
+  static optionChoices(option, lists, options = {}, themeStates = this.themeStates(lists)) {
+    if (!this.matchesThemes(option, themeStates)) return [];
+    if (!option.sourceList) return option.choices
+      .filter(choice => typeof choice === "string" || (choice.enabled !== false && this.matchesThemes(choice, themeStates)))
+      .map(choice => typeof choice === "string" ? choice : choice.value);
     const list = lists[option.sourceList];
-    if (!list?.enabled) return [];
+    if (!list?.enabled || !this.matchesThemes(list, themeStates) || !this.conditionMatches(list.when, options)) return [];
     const disabled = new Set(list.disabledOptions ?? []);
     return (list.options ?? []).filter(value => this.listOptionConditionMatches(value, options))
+      .filter(value => typeof value === "string" || this.matchesThemes(value, themeStates))
       .filter(value => typeof value === "string" ? !disabled.has(value) : value.enabled !== false && !disabled.has(value.value))
       .map(value => typeof value === "string" ? value : value.value).filter(value => typeof value === "string" && value.trim());
   }
@@ -141,13 +154,15 @@ export class FoundryGPTCore {
     const bound = new Set(generator.lists.map(binding => binding.key));
     const result = {};
     for (const binding of generator.lists) {
-      if (this.conditionMatches(binding.when, options) && lists[binding.key]) {
+      if (this.conditionMatches(binding.when, options) && lists[binding.key]
+        && this.conditionMatches(lists[binding.key].when, options)) {
         result[binding.key] = this.filterListOptions(lists[binding.key], option => this.listOptionConditionMatches(option, options));
       }
     }
     if (generator.includeOtherLists) {
       for (const [key, list] of Object.entries(this.listsForType(id, lists))) {
-        if (!bound.has(key) && !generator.options.some(option => option.sourceList === key)) {
+        if (!bound.has(key) && this.conditionMatches(list.when, options)
+          && !generator.options.some(option => option.sourceList === key)) {
           result[key] = this.filterListOptions(list, option => this.listOptionConditionMatches(option, options));
         }
       }
@@ -239,7 +254,8 @@ export class FoundryGPTCore {
   static buildPrompt(type, lists, override = "", rng = Math.random) {
     const generator = this.defaultGenerators()[type];
     if (!generator) throw new Error(`Unknown generation type: ${type}`);
-    const relevant = this.listsForType(type, lists);
+    const relevant = Object.fromEntries(Object.entries(this.listsForType(type, lists))
+      .filter(([, list]) => this.conditionMatches(list.when, {})));
     const selections = {};
     for (const [key, list] of Object.entries(relevant)) {
       const selection = this.chooseOption(list, rng);
@@ -285,21 +301,34 @@ export class FoundryGPTCore {
     return [...new Set(themes)];
   }
 
-  static themeStates(lists, saved = {}) {
+  static matchesThemes(entry, states) {
+    const themes = this.listThemes(entry);
+    return !themes.length || themes.some(theme => states[theme]);
+  }
+
+  static themeStates(lists, saved = {}, generators = {}) {
     const entries = Object.values(lists).map(list => ({ list, themes: this.listThemes(list) }));
+    const generatorThemes = Object.values(generators).flatMap(generator => (generator.options ?? []).flatMap(option => [
+      ...this.listThemes(option),
+      ...(Array.isArray(option.choices) ? option.choices.flatMap(choice =>
+        choice && typeof choice === "object" ? this.listThemes(choice) : []) : [])
+    ]));
     const names = new Set(entries.flatMap(entry => [
       ...entry.themes,
       ...(Array.isArray(entry.list.options) ? entry.list.options.flatMap(option =>
         option && typeof option === "object" ? this.listThemes(option) : []) : [])
-    ]));
+    ]).concat(generatorThemes));
     return Object.fromEntries([...names].map(name => {
       if (Object.hasOwn(saved, name)) return [name, Boolean(saved[name])];
       const matching = entries.filter(entry => entry.themes.includes(name));
-      const exclusive = matching.filter(entry => entry.themes.length === 1);
+      const unconditional = matching.filter(entry => !entry.list.when);
+      const candidates = unconditional.length ? unconditional : matching;
+      const exclusive = candidates.filter(entry => entry.themes.length === 1);
       const enabled = matching.length
-        ? (exclusive.length ? exclusive : matching).some(entry => entry.list.enabled)
+        ? (exclusive.length ? exclusive : candidates).some(entry => entry.list.enabled)
         : entries.some(({ list }) => list.enabled && Array.isArray(list.options) && list.options.some(option =>
-          option && typeof option === "object" && option.enabled !== false && this.listThemes(option).includes(name)));
+          option && typeof option === "object" && option.enabled !== false && this.listThemes(option).includes(name)))
+          || generatorThemes.includes(name);
       return [name, enabled];
     }));
   }
