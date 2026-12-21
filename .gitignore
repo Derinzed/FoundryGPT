@@ -1,0 +1,24 @@
+# Diagnostic logs
+*.log
+*.log.*
+
+# LevelDB write-ahead logs contain compendium data and must remain trackable.
+!packs/*/[0-9][0-9][0-9][0-9][0-9][0-9]*.log
+packs/*/LOG
+packs/*/LOG.old
+
+# Local dependency and tool caches
+node_modules/
+.cache/
+.npm/
+.parcel-cache/
+.turbo/
+.vite/
+.eslintcache
+*.tsbuildinfo
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.DS_Store
