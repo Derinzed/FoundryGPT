@@ -28,6 +28,16 @@
   ],
   "packs": [
     {
+      "name": "foundrygpt-world-layers",
+      "label": "FoundryGPT Layered World Generator",
+      "path": "packs/foundrygpt-world-layers",
+      "type": "JournalEntry",
+      "ownership": {
+        "PLAYER": "NONE",
+        "ASSISTANT": "OWNER"
+      }
+    },
+    {
       "name": "foundrygpt-world-tiles",
       "label": "FoundryGPT World Tile Rules",
       "path": "packs/foundrygpt-world-tiles",

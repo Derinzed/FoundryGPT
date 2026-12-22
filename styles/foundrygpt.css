@@ -9,6 +9,9 @@
 .foundrygpt-prompt-review textarea { width: 100%; min-height: 16rem; resize: vertical; }
 .foundrygpt-app .foundrygpt-lists { gap: 0.25rem; }
 .foundrygpt-app .foundrygpt-list { display: block; margin: 0; padding: 0.25rem 0.5rem; }
+.foundrygpt-app .foundrygpt-list-range { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.25rem; }
+.foundrygpt-app .foundrygpt-list-range label { display: inline-flex; align-items: center; gap: 0.25rem; }
+.foundrygpt-app .foundrygpt-list-range input { width: 5rem; }
 .foundrygpt-app .foundrygpt-list-options { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0.2rem 0.75rem; }
 .foundrygpt-app .foundrygpt-list-options label { display: inline-flex; align-items: center; gap: 0.25rem; }
 .foundrygpt-app .foundrygpt-list-options input[type="checkbox"] { flex: 0 0 auto; margin: 0; }

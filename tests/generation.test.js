@@ -56,6 +56,8 @@ test("scene generation sends text and image requests using the configured keys",
     .trim().split(/\r?\n/).map(line => JSON.parse(line));
   const tileJournals = readFileSync(new URL("../packs/foundrygpt-world-tiles.db", import.meta.url), "utf8")
     .trim().split(/\r?\n/).map(line => JSON.parse(line));
+  const layerJournals = readFileSync(new URL("../packs/foundrygpt-world-layers.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line));
   const recoveryJournals = JSON.parse(readFileSync(new URL("../data/world-journal-recovery.json", import.meta.url), "utf8"));
   let brokenWorldJournals = true;
   const pack = {
@@ -77,6 +79,11 @@ test("scene generation sends text and image requests using the configured keys",
     index: tileJournals.map(journal => ({ _id: journal._id })),
     async getIndex() {},
     async getDocument(id) { return tileJournals.find(journal => journal._id === id); }
+  };
+  const layerPack = {
+    index: layerJournals.map(journal => ({ _id: journal._id })),
+    async getIndex() {},
+    async getDocument(id) { return layerJournals.find(journal => journal._id === id); }
   };
   const settings = {
     lists: { sceneLocationKind: { enabled: true, options: ["Building", "Ship", "Outdoor"] } },
@@ -123,7 +130,8 @@ test("scene generation sends text and image requests using the configured keys",
       packs: {
         get: id => id === "FoundryGPT.foundrygpt-generation-lists" ? pack
           : id === "FoundryGPT.foundrygpt-world-regions" ? regionalPack
-            : id === "FoundryGPT.foundrygpt-world-tiles" ? tilePack : undefined,
+            : id === "FoundryGPT.foundrygpt-world-tiles" ? tilePack
+              : id === "FoundryGPT.foundrygpt-world-layers" ? layerPack : undefined,
         *[Symbol.iterator]() { yield* itemPacks; }
       },
       folders: { find: predicate => folders.find(predicate) },
@@ -203,10 +211,25 @@ test("scene generation sends text and image requests using the configured keys",
   assert.equal(worldContext.isWorld, true);
   assert.deepEqual(
     (({ min, max, step, value }) => ({ min, max, step, value }))(worldContext.generatorOptions[0]),
-    { min: 1, max: 1000, step: 1, value: 12 }
+    { min: 1, max: 1000, step: 1, value: 1 }
   );
+  assert.equal(worldContext.worldTiles, 9);
+  assert.equal(worldContext.worldEstimate, 5);
+  worldWindow.optionValues.blockCount = 1000;
+  assert.equal((await worldWindow._prepareContext()).worldTooLarge, true);
+  worldWindow.optionValues.blockCount = 1;
   worldWindow.disableLists = true;
-  assert.equal((await worldWindow._prepareContext()).generatorOptions[0].value, 12);
+  assert.equal((await worldWindow._prepareContext()).generatorOptions[0].value, 1);
+  const currentWorld = settings.generators.world;
+  const legacyWorld = JSON.parse(bundledJournals.find(journal => journal._id === "fgptWorldProf001")
+    .pages[0].text.content.replace(/^<pre>|<\/pre>$/g, "")).world;
+  legacyWorld.options.push({ id: "season", label: "Season", choices: ["Winter"], default: "Winter" });
+  settings.generators.world = legacyWorld;
+  const migrated = await worldWindow._prepareContext();
+  assert.deepEqual(migrated.generatorOptions.map(option => option.id), ["blockCount", "surroundingLayers", "borderTiles", "season"]);
+  assert.equal(migrated.worldTiles, 9);
+  assert.ok(settings.generators.world.options.some(option => option.id === "tileCount"));
+  settings.generators.world = currentWorld;
   const appPrototype = Object.getPrototypeOf(worldWindow);
   const originalConsoleError = console.error;
   appPrototype.render = () => Promise.reject(new Error("render failed"));
@@ -732,27 +755,63 @@ test("scene generation sends text and image requests using the configured keys",
   generator.optionValues.locationKind = "Building";
   assert.deepEqual((await generator._prepareContext()).listRows[0].options.map(option => option.value), ["Tavern"]);
   generator.optionValues.locationKind = "Ship";
+  const multiBinding = settings.generators.scene.lists.find(binding => binding.key === "sceneLocation");
+  multiBinding.multiSelect = true;
+  const multiRow = (await generator._prepareContext()).listRows[0];
+  assert.equal(multiRow.multiSelect, true);
+  assert.equal(multiRow.rangeMin, 1);
+  assert.equal(multiRow.rangeMax, 1);
+  settings.lists.sceneLocation.disabledOptions = [];
+  await module.api.generate("scene", "", { sceneScale: "location", locationKind: "Ship" },
+    { listRanges: { sceneLocation: { min: 2, max: 2 } } });
+  const [multiText] = requests.splice(0);
+  assert.match(multiText.body.messages[1].content, /Galley/);
+  assert.match(multiText.body.messages[1].content, /Frigate/);
+  assert.doesNotMatch(multiText.body.messages[1].content, /Tavern/);
+  settings.lists.sceneLocation.disabledOptions = ["Frigate"];
+  await assert.rejects(() => module.api.generate("scene", "", { sceneScale: "location", locationKind: "Ship" },
+    { listRanges: { sceneLocation: { min: 2, max: 2 } } }), /1 available/);
   const generatorHandlers = {};
+  const rangeHandlers = [];
+  let enableFrigate = false;
   generator.element = {
     querySelector(selector) {
       if (selector === '[name="override"]') return { value: "Extra detail" };
       return { addEventListener: (_event, handler) => { generatorHandlers[selector] = handler; } };
     },
-    querySelectorAll: selector => selector === '[data-list-key="sceneLocation"]'
-      ? [{ checked: true, dataset: { optionIndex: "0" } }, { checked: false, dataset: { optionIndex: "1" } }]
-      : []
+    querySelectorAll: selector => {
+      if (selector === '[data-list-key="sceneLocation"]') return [
+        { checked: true, dataset: { optionIndex: "0" } }, { checked: enableFrigate, dataset: { optionIndex: "1" } }
+      ];
+      if (selector === "[data-list-range-key]") return [
+        { addEventListener: (_event, handler) => rangeHandlers.push(handler) }
+      ];
+      return [];
+    }
   };
   await generator._onRender({}, {});
+  rangeHandlers[0]({ currentTarget: { dataset: { listRangeKey: "sceneLocation", listRangeBound: "min" }, value: "2" } });
+  rangeHandlers[0]({ currentTarget: { dataset: { listRangeKey: "sceneLocation", listRangeBound: "max" }, value: "2" } });
+  assert.equal((await generator._prepareContext()).listRows[0].rangeMax, "2");
+  enableFrigate = true;
+  await generatorHandlers['[data-action="generate"]']();
+  const [windowText] = requests.splice(0);
+  assert.match(windowText.body.messages[1].content, /Galley/);
+  assert.match(windowText.body.messages[1].content, /Frigate/);
+  enableFrigate = false;
   dialogs.push("Ships");
   await generatorHandlers['[data-action="save-template"]']();
   assert.deepEqual(settings.templates.Ships.options, { sceneScale: "location", locationKind: "Ship" });
+  assert.deepEqual(settings.templates.Ships.listRanges, { sceneLocation: { min: "2", max: "2" } });
   assert.deepEqual(settings.templates.Ships.selections.sceneLocation, ["Frigate"]);
   assert.equal(settings.templates.Ships.override, "Extra detail");
   settings.lists.sceneLocation.disabledOptions = [];
   generator.optionValues = { sceneScale: "world" };
+  generator.listRanges = {};
   await generatorHandlers['[name="template"]']({ currentTarget: { value: "Ships" } });
   assert.deepEqual(settings.lists.sceneLocation.disabledOptions, ["Frigate"]);
   assert.equal(generator.optionValues.locationKind, "Ship");
+  assert.deepEqual(generator.listRanges, { sceneLocation: { min: "2", max: "2" } });
   assert.equal(generator.override, "Extra detail");
   await generatorHandlers['[name="disableLists"]']({ currentTarget: { checked: true } });
   dialogs.push("Freeform");
@@ -762,6 +821,8 @@ test("scene generation sends text and image requests using the configured keys",
   await generatorHandlers['[name="template"]']({ currentTarget: { value: "Freeform" } });
   assert.equal(generator.disableLists, true);
   generator.disableLists = false;
+  delete multiBinding.multiSelect;
+  generator.listRanges = {};
   assert.deepEqual((await module.api.openGenerator("npc")._prepareContext()).templates, []);
   await assert.rejects(() => { dialogs.push("__proto__"); return module.api.saveTemplate("", {}); }, /valid template name/);
 
@@ -839,7 +900,8 @@ test("scene generation sends text and image requests using the configured keys",
     .pages[0].text.content.replace(/^<pre>|<\/pre>$/g, "")).world;
   editorFields.lists.value = JSON.stringify(settings.lists);
   dialogs.push([...bundledJournals.filter(journal => journal._id !== "fgptWorldProf001"),
-    ...regionalJournals.filter(journal => journal._id !== "fgptWorldRegP001"), ...tileJournals].flatMap(journal => {
+    ...regionalJournals.filter(journal => journal._id !== "fgptWorldRegP001"),
+    ...tileJournals.filter(journal => journal._id !== "fgptWorldTile001"), ...layerJournals].flatMap(journal => {
     const definitions = JSON.parse(journal.pages[0].text.content.replace(/^<pre>|<\/pre>$/g, ""));
     return Object.keys(definitions);
   }).map((_, index) => index));

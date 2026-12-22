@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { FoundryGPTCore } from "../scripts/core.js";
-import { buildWorldPlan, createProceduralWorld, enrichWorld, worldLocationPages } from "../scripts/generators/world.js";
+import { buildWorldPlan, createProceduralWorld, enrichWorld, worldLocationPages, worldTileCount } from "../scripts/generators/world.js";
 import { addWorldSceneButtons, bindWorldControls, worldSceneRequest, linkWorldScene } from "../scripts/generators/world-ui.js";
 import "./support/bundled-data.js";
 
@@ -57,20 +58,22 @@ function setupGenerator() {
   return { generator, lists };
 }
 
-test("world slider validates its bounds and procedural plans are connected and reproducible", () => {
+const layout = (blockCount, surroundingLayers = 0, borderTiles = 0) => ({ blockCount, surroundingLayers, borderTiles });
+
+test("world controls validate their bounds and procedural plans are connected and reproducible", () => {
   const { generator, lists } = setupGenerator();
   const slider = generator.options[0];
   assert.equal(FoundryGPTCore.sliderValue(slider, "1000"), 1000);
   for (const value of [0, 1001, 1.5, ""]) assert.throws(() => FoundryGPTCore.sliderValue(slider, value), /Invalid value/);
   const bad = structuredClone(generator);
   bad.options[0].max = 999;
-  assert.throws(() => FoundryGPTCore.validateGenerator("world", bad), /1–1000/);
+  assert.throws(() => FoundryGPTCore.validateGenerator("world", bad), /layered sliders/);
   bad.options[0].max = 1000;
   bad.options[0].disableWithLists = true;
-  assert.throws(() => FoundryGPTCore.validateGenerator("world", bad), /1–1000/);
+  assert.throws(() => FoundryGPTCore.validateGenerator("world", bad), /layered sliders/);
   lists.worldTerrain.disabledOptions = ["Forest"];
   for (const count of [1, 1000]) {
-    const options = { tileCount: count };
+    const options = layout(count);
     const plan = buildWorldPlan(generator, options, lists, "A world", 123);
     assert.deepEqual(plan, buildWorldPlan(generator, options, lists, "A world", 123));
     assert.equal(plan.tiles.length, count);
@@ -91,17 +94,13 @@ test("world slider validates its bounds and procedural plans are connected and r
 test("world grids have unique positions, cardinal links, and complete reachability", () => {
   const { generator, lists } = setupGenerator();
   const cases = [
-    { tileCount: 1, blockMin: 1, blockMax: 1, borderTiles: 20 },
-    { tileCount: 5, blockMin: 2, blockMax: 2, borderTiles: 1 },
-    { tileCount: 22, blockMin: 1, blockMax: 1, borderTiles: 20 },
-    { tileCount: 40, blockMin: 3, blockMax: 5, borderTiles: 2 },
-    { tileCount: 1000, blockMin: 1, blockMax: 6, borderTiles: 0 },
-    { tileCount: 1000, blockMin: 1, blockMax: 6, borderTiles: 20 }
+    layout(1, 0, 20), layout(2, 1, 1), layout(2, 0, 20),
+    layout(2, 2, 2), layout(1000), layout(334, 0, 2), layout(1, 15, 20)
   ];
   for (const options of cases) {
     for (const seed of [1, 123, 456]) {
       const plan = buildWorldPlan(generator, options, lists, "", seed);
-      assert.equal(new Set(plan.tiles.map(tile => `${tile.position.x},${tile.position.y}`)).size, options.tileCount);
+      assert.equal(new Set(plan.tiles.map(tile => `${tile.position.x},${tile.position.y}`)).size, worldTileCount(options));
       const visited = new Set([1]);
       const queue = [1];
       for (const id of queue) {
@@ -113,7 +112,7 @@ test("world grids have unique positions, cardinal links, and complete reachabili
           if (!visited.has(neighbor)) { visited.add(neighbor); queue.push(neighbor); }
         }
       }
-      assert.equal(visited.size, options.tileCount);
+      assert.equal(visited.size, worldTileCount(options));
       assert.ok(plan.blocks.every(block => visited.has(block.center)));
     }
   }
@@ -121,7 +120,7 @@ test("world grids have unique positions, cardinal links, and complete reachabili
 
 test("diagonal tiles share their block's root event without a diagonal connection", () => {
   const { generator, lists } = setupGenerator();
-  const plan = buildWorldPlan(generator, { tileCount: 9, blockMin: 9, blockMax: 9, borderTiles: 0 }, lists, "", 42);
+  const plan = buildWorldPlan(generator, layout(1, 1), lists, "", 42);
   const block = plan.blocks[0];
   const center = plan.tiles[block.center - 1];
   const diagonals = plan.tiles.filter(tile =>
@@ -135,18 +134,85 @@ test("diagonal tiles share their block's root event without a diagonal connectio
   }
 });
 
+test("three passes create cores, complete reference rings, and ordered border gradients", () => {
+  const { generator, lists } = setupGenerator();
+  generator.includeOtherLists = false;
+  const options = layout(2, 3, 3);
+  const plan = buildWorldPlan(generator, options, lists, "", 42);
+  assert.equal(worldTileCount(options), 101);
+  assert.deepEqual(plan.tiles.map(tile => tile.pass), [
+    ...Array(2).fill(1), ...Array(96).fill(2), ...Array(3).fill(3)
+  ]);
+  for (const block of plan.blocks) {
+    const center = plan.tiles[block.center - 1];
+    assert.equal(center.kind, "center");
+    for (const layer of [1, 2, 3]) {
+      const ring = plan.tiles.filter(tile => tile.blockId === block.id && tile.layer === layer);
+      assert.equal(ring.length, 8 * layer);
+      for (const tile of ring) {
+        assert.equal(Math.max(Math.abs(tile.position.x - center.position.x), Math.abs(tile.position.y - center.position.y)), layer);
+        assert.equal(tile.variations.length, layer);
+        assert.equal(new Set(tile.variations).size, layer);
+        assert.equal(tile.selections.worldEvent, center.selections.worldEvent);
+        for (const [key, value] of Object.entries(center.selections)) {
+          assert.equal(tile.selections[key] !== value, tile.variations.includes(key));
+        }
+        assert.match(tile.prompt, new RegExp(`Changed ${layer} of ${layer} requested attributes`));
+        assert.match(tile.prompt, new RegExp(`core tile ${block.center}`));
+      }
+    }
+  }
+  const borders = plan.tiles.filter(tile => tile.kind === "border");
+  assert.deepEqual(borders.map(tile => tile.progress), [0.25, 0.5, 0.75]);
+  for (const border of borders) {
+    assert.deepEqual(border.selections.worldClimate, plan.blocks.map(block => block.selections.worldClimate));
+    assert.equal(border.selections.worldEvent, undefined);
+    assert.match(border.prompt, /Pass 3: Border tile/);
+    assert.match(border.prompt, /core tile 1.*core tile 2/);
+  }
+});
+
+test("world multi-select preserves checked selections through variations and border gradients", async t => {
+  installFoundry(t);
+  const { generator, lists } = setupGenerator();
+  generator.includeOtherLists = false;
+  const binding = generator.lists.find(entry => entry.key === "worldClimate");
+  binding.multiSelect = true;
+  lists.worldClimate = { enabled: true, options: ["Cold", "Mild", "Hot", "Excluded"], disabledOptions: ["Excluded"] };
+  const ranges = { worldClimate: { min: 2, max: 2 } };
+  const options = layout(2, 1, 1);
+  const plan = buildWorldPlan(generator, options, lists, "", 42, ranges);
+  assert.deepEqual(plan, buildWorldPlan(generator, options, lists, "", 42, ranges));
+  for (const block of plan.blocks) {
+    assert.equal(new Set(block.selections.worldClimate).size, 2);
+    assert.ok(block.selections.worldClimate.every(value => value !== "Excluded"));
+    for (const tile of plan.tiles.filter(entry => entry.blockId === block.id && entry.kind === "related")) {
+      assert.equal(tile.selections.worldClimate.length, 2);
+      assert.equal(new Set(tile.selections.worldClimate).size, 2);
+      const difference = tile.selections.worldClimate.filter(value => !block.selections.worldClimate.includes(value));
+      assert.equal(difference.length, tile.variations.includes("worldClimate") ? 1 : 0);
+    }
+  }
+  const border = plan.tiles.find(tile => tile.kind === "border");
+  assert.deepEqual(border.selections.worldClimate, plan.blocks.map(block => block.selections.worldClimate));
+  assert.match(border.prompt, /Climate: Block 1: .* \(50%\); Block 2: .* \(50%\)/);
+  const journal = await createProceduralWorld({ generator, options, lists, listRanges: ranges, override: "" });
+  assert.deepEqual(journal.flags.FoundryGPT.world.listRanges, ranges);
+  assert.ok(worldLocationPages(journal).some(page => Array.isArray(page.flags.FoundryGPT.worldLocation.selections.worldClimate)));
+});
+
 test("centers define blocks, related tiles vary one selection, and border tiles blend both centers", () => {
   const { generator, lists } = setupGenerator();
   lists.worldClimate.disabledOptions = ["Polar and icy"];
   lists.worldEvent.disabledOptions = ["A disputed succession divides local communities"];
-  const options = { tileCount: 40, blockMin: 3, blockMax: 5, borderTiles: 2 };
+  const options = layout(2, 1, 2);
   for (const seed of [1, 2, 123, 456]) {
     const plan = buildWorldPlan(generator, options, lists, "", seed);
     assert.deepEqual(plan, buildWorldPlan(generator, options, lists, "", seed));
-    assert.equal(plan.tiles.length, 40);
+    assert.equal(plan.tiles.length, 20);
     assert.equal(plan.tiles.filter(tile => tile.kind === "border").length, (plan.blocks.length - 1) * 2);
     for (const block of plan.blocks) {
-      assert.ok(block.tiles.length >= 3 && block.tiles.length <= 5);
+      assert.equal(block.tiles.length, 9);
       assert.ok(block.selections.worldClimate);
       assert.ok(block.selections.worldEvent);
       assert.notEqual(block.selections.worldClimate, "Polar and icy");
@@ -164,7 +230,7 @@ test("centers define blocks, related tiles vary one selection, and border tiles 
           assert.equal(tile.kind, "related");
           const changed = Object.keys(block.selections).filter(key => tile.selections[key] !== block.selections[key]);
           assert.equal(changed.length, 1);
-          assert.equal(tile.variation, changed[0]);
+          assert.deepEqual(tile.variations, changed);
         }
         for (const neighbor of tile.neighbors) {
           if (block.tiles.includes(neighbor) && !visited.has(neighbor)) {
@@ -177,11 +243,9 @@ test("centers define blocks, related tiles vary one selection, and border tiles 
     }
     for (const tile of plan.tiles.filter(entry => entry.kind === "border")) {
       const [from, to] = tile.between.map(id => plan.blocks[id - 1]);
-      assert.ok(tile.neighbors.some(id => plan.tiles[id - 1].blockId === from.id));
-      assert.ok(tile.neighbors.some(id => plan.tiles[id - 1].blockId === to.id));
       assert.ok(tile.prompt.includes(from.selections.worldClimate));
       assert.ok(tile.prompt.includes(to.selections.worldClimate));
-      assert.match(tile.prompt, /lull between regional root events/);
+      assert.match(tile.prompt, /lull between core events/);
       assert.equal(tile.selections.worldEvent, undefined);
       for (const key of Object.keys(from.selections).filter(key => key !== "worldEvent")) {
         assert.deepEqual(tile.selections[key], [from.selections[key], to.selections[key]]);
@@ -198,7 +262,7 @@ test("journal tile rules can omit lists, select independently, and protect core 
   generator.lists.find(binding => binding.key === "worldNpc").tileRules =
     { center: "omit", related: "select", border: "select" };
   FoundryGPTCore.validateGenerator("world", generator);
-  const options = { tileCount: 9, blockMin: 4, blockMax: 4, borderTiles: 1 };
+  const options = layout(2, 1, 1);
   const plan = buildWorldPlan(generator, options, lists, "", 42);
   assert.ok(plan.blocks.every(block => block.selections.worldFeature && !block.selections.worldNpc));
   assert.ok(plan.tiles.filter(tile => tile.kind === "related").every(tile =>
@@ -212,6 +276,41 @@ test("journal tile rules can omit lists, select independently, and protect core 
   assert.throws(() => FoundryGPTCore.validateGenerator("world", generator), /invalid tile rules/);
 });
 
+test("border pages identify both block selections for dynamically added lists", async t => {
+  installFoundry(t);
+  const { generator, lists } = setupGenerator();
+  generator.lists.push(
+    { key: "worldFestival", prompt: "Cultural influence: {worldFestival}.",
+      tileRules: { center: "select", related: "inherit", border: "blend" } },
+    { key: "worldPrivate", prompt: "Private: {worldPrivate}.",
+      tileRules: { center: "select", related: "inherit", border: "omit" } },
+    { key: "worldDisabled", prompt: "Disabled: {worldDisabled}." }
+  );
+  lists.worldFestival = { label: "Festival", enabled: true, generators: ["world"], options: ["Moon & stars", "Sun <festival>"] };
+  lists.worldRoute = { label: "Travel route", enabled: true, generators: ["world"], options: ["Old road"] };
+  lists.worldPrivate = { label: "Private detail", enabled: true, generators: ["world"], options: ["Hidden"] };
+  lists.worldDisabled = { label: "Disabled detail", enabled: false, generators: ["world"], options: ["Excluded"] };
+  const journal = await createProceduralWorld({
+    generator, options: layout(2, 1, 1), lists, override: ""
+  });
+  const pages = worldLocationPages(journal);
+  const border = pages.find(page => page.flags.FoundryGPT.worldLocation.kind === "border");
+  const location = border.flags.FoundryGPT.worldLocation;
+  const centers = location.between.map(id => pages.find(page =>
+    page.flags.FoundryGPT.worldLocation.kind === "center" && page.flags.FoundryGPT.worldLocation.blockId === id));
+  const selections = centers.map(page => page.flags.FoundryGPT.worldLocation.selections);
+  const escape = foundry.utils.escapeHTML;
+  for (const [key, prefix] of [["worldFestival", "[Festival] Cultural influence"], ["worldRoute", "Travel route"]]) {
+    const [first, second] = selections.map(selection => selection[key]);
+    assert.deepEqual(location.selections[key], [first, second]);
+    assert.ok(border.text.content.includes(`${prefix}: Block ${location.between[0]}: ${escape(first)} (50%); Block ${location.between[1]}: ${escape(second)} (50%).`));
+  }
+  assert.equal(location.selections.worldPrivate, undefined);
+  assert.equal(location.selections.worldDisabled, undefined);
+  assert.equal(location.selections.worldEvent, undefined);
+  assert.doesNotMatch(border.text.content, /Private detail|Disabled detail|Root event:/);
+});
+
 test("related tiles stay unchanged when no enabled alternative is available", () => {
   const { generator, lists } = setupGenerator();
   generator.includeOtherLists = false;
@@ -219,9 +318,11 @@ test("related tiles stay unchanged when no enabled alternative is available", ()
     const list = lists[binding.key];
     list.options = [list.options.find(option => typeof option === "string")];
   }
-  const plan = buildWorldPlan(generator, { tileCount: 3, blockMin: 3, blockMax: 3, borderTiles: 0 }, lists, "", 8);
+  const plan = buildWorldPlan(generator, layout(1, 1), lists, "", 8);
+  assert.equal(plan.shortfalls, 8);
   assert.ok(plan.tiles.filter(tile => tile.kind === "related").every(tile => {
-    assert.equal(tile.variation, undefined);
+    assert.deepEqual(tile.variations, []);
+    assert.match(tile.prompt, /Changed 0 of 1 requested attributes \(not enough enabled alternatives\)/);
     return JSON.stringify(tile.selections) === JSON.stringify(plan.blocks[0].selections);
   }));
 });
@@ -229,18 +330,18 @@ test("related tiles stay unchanged when no enabled alternative is available", ()
 test("legacy world profiles still treat world events as inherited core events", () => {
   const { generator, lists } = setupGenerator();
   for (const binding of generator.lists) delete binding.tileRules;
-  const plan = buildWorldPlan(generator, { tileCount: 9, blockMin: 4, blockMax: 4, borderTiles: 1 }, lists, "", 42);
+  const plan = buildWorldPlan(generator, layout(2, 1, 1), lists, "", 42);
   for (const tile of plan.tiles) {
     if (tile.kind === "border") assert.equal(tile.selections.worldEvent, undefined);
     else assert.equal(tile.selections.worldEvent, plan.blocks[tile.blockId - 1].selections.worldEvent);
   }
 });
 
-test("block settings reject impossible layouts and support zero borders and disabled lists", () => {
+test("block settings reject oversized layouts and support zero borders and disabled lists", () => {
   const { generator, lists } = setupGenerator();
-  assert.throws(() => buildWorldPlan(generator, { tileCount: 10, blockMin: 6, blockMax: 3, borderTiles: 0 }, lists, ""), /Minimum block size/);
-  assert.throws(() => buildWorldPlan(generator, { tileCount: 10, blockMin: 4, blockMax: 4, borderTiles: 1 }, lists, ""), /cannot be divided/);
-  const plan = buildWorldPlan(generator, { tileCount: 8, blockMin: 4, blockMax: 4, borderTiles: 0 }, {}, "", 42);
+  assert.throws(() => buildWorldPlan(generator, layout(2, 15, 0), lists, ""), /limit is 1000/);
+  assert.throws(() => buildWorldPlan(generator, layout(0, 0, 0), lists, ""), /Invalid world block count/);
+  const plan = buildWorldPlan(generator, layout(2, 1), {}, "", 42);
   assert.equal(plan.blocks.length, 2);
   assert.equal(plan.tiles.filter(tile => tile.kind === "border").length, 0);
   assert.ok(plan.blocks.every(block => Object.keys(block.selections).length === 0));
@@ -250,6 +351,7 @@ test("block settings reject impossible layouts and support zero borders and disa
 test("world controls create multiple journals before selecting one for AI", async t => {
   installFoundry(t);
   const { generator, lists } = setupGenerator();
+  generator.lists.find(binding => binding.key === "worldClimate").multiSelect = true;
   const journals = new Map();
   const create = globalThis.JournalEntry.create;
   globalThis.JournalEntry.create = async data => {
@@ -260,7 +362,8 @@ test("world controls create multiple journals before selecting one for AI", asyn
   game.journal = { get: id => journals.get(id) };
   game.settings = { get: () => false };
   foundry.applications = { api: { DialogV2: { confirm: async () => true } } };
-  globalThis.ui = { notifications: { info() {}, error(message) { assert.fail(message); } } };
+  const warnings = [];
+  globalThis.ui = { notifications: { info() {}, warn(message) { warnings.push(message); }, error(message) { assert.fail(message); } } };
   t.after(() => { delete globalThis.ui; });
   const handlers = {};
   const fields = {
@@ -272,13 +375,14 @@ test("world controls create multiple journals before selecting one for AI", asyn
   };
   const app = {
     element: { querySelector: selector => fields[selector] }, type: "world",
-    optionValues: { tileCount: 2 }, disableLists: false,
+    optionValues: layout(2), disableLists: false,
+    listRanges: { worldClimate: { min: 2, max: 2 } },
     async applyOptionSelections() {}, render() {}
   };
   const calls = [];
   bindWorldControls(app, {
     getGenerator: () => generator,
-    resolveInputs: () => ({ lists, selectedOptions: app.optionValues }),
+    resolveInputs: () => ({ lists: app.disableLists ? {} : lists, selectedOptions: app.optionValues }),
     provider: () => ({ generateText: async prompt => {
       calls.push(prompt);
       if (!prompt.includes("Edited location pages (HTML):")) return "Prepared context";
@@ -289,11 +393,19 @@ test("world controls create multiple journals before selecting one for AI", asyn
   });
   await handlers.create();
   const first = app.worldJournalId;
+  assert.deepEqual(journals.get(first).flags.FoundryGPT.world.listRanges, app.listRanges);
+  assert.equal(worldLocationPages(journals.get(first))[0].flags.FoundryGPT.worldLocation.selections.worldClimate.length, 2);
   fields['[name="override"]'].value = "Second world";
   await handlers.create();
   assert.notEqual(app.worldJournalId, first);
   assert.equal(calls.length, 0);
   assert.equal(journals.size, 2);
+  app.optionValues = layout(1, 1);
+  app.disableLists = true;
+  await handlers.create();
+  assert.equal(journals.size, 3);
+  assert.equal(journals.get(app.worldJournalId).flags.FoundryGPT.world.variationShortfalls, 8);
+  assert.match(warnings[0], /8 reference tiles have fewer variations/);
   fields['[name="worldJournal"]'].value = first;
   await handlers.enrich();
   assert.equal(calls.length, 3);
@@ -304,7 +416,7 @@ test("world controls create multiple journals before selecting one for AI", asyn
 test("world location scene button is attached once and opens the edited page", async t => {
   installFoundry(t);
   const { generator, lists } = setupGenerator();
-  const journal = await createProceduralWorld({ generator, options: { tileCount: 1 }, lists, override: "" });
+  const journal = await createProceduralWorld({ generator, options: layout(1), lists, override: "" });
   const page = worldLocationPages(journal)[0];
   const buttons = [];
   const container = {
@@ -330,7 +442,7 @@ test("world location scene button is attached once and opens the edited page", a
 test("procedural journals are text-only, linked, editable, and do not call AI", async t => {
   installFoundry(t);
   const { generator, lists } = setupGenerator();
-  const journal = await createProceduralWorld({ generator, options: { tileCount: 3 }, lists, override: "Floating islands" });
+  const journal = await createProceduralWorld({ generator, options: layout(3), lists, override: "Floating islands" });
   assert.equal(journal.ownership.default, 0);
   assert.equal(journal.flags.FoundryGPT.world.phase, "procedural");
   assert.deepEqual(journal.flags.FoundryGPT.world.lists, lists);
@@ -349,7 +461,7 @@ test("journal connection directions match persisted cardinal tile positions", as
   const { generator, lists } = setupGenerator();
   generator.output.rules.loopChance = 1;
   const journal = await createProceduralWorld({
-    generator, options: { tileCount: 9, blockMin: 9, blockMax: 9, borderTiles: 0 }, lists, override: ""
+    generator, options: layout(1, 1), lists, override: ""
   });
   const pages = worldLocationPages(journal);
   const destinations = new Map(pages.map(page => [page.uuid, page]));
@@ -372,21 +484,21 @@ test("procedural pages persist block and border details for review and AI enrich
   installFoundry(t);
   const { generator, lists } = setupGenerator();
   generator.options.push({ id: "season", label: "Season", choices: ["Winter"], default: "Winter" });
-  const options = { tileCount: 9, blockMin: 4, blockMax: 4, borderTiles: 1, season: "Winter" };
+  const options = { ...layout(2, 1, 1), season: "Winter" };
   const journal = await createProceduralWorld({
     generator, options, lists, override: ""
   });
   const pages = worldLocationPages(journal);
   assert.deepEqual(journal.flags.FoundryGPT.world.options, options);
   for (const page of pages) {
-    assert.doesNotMatch(page.text.content, /Number of unique tiles:|Minimum block size:|Maximum block size:|Border tiles between blocks:/);
+    assert.doesNotMatch(page.text.content, /Number of blocks:|Layers of surrounding tiles:|Border tiles between blocks:/);
     assert.match(page.text.content, /Season: Winter/);
   }
   const border = pages.find(page => page.flags.FoundryGPT.worldLocation.kind === "border");
   assert.ok(border);
   assert.deepEqual(border.flags.FoundryGPT.worldLocation.between, [1, 2]);
   assert.match(border.text.content, /Climate:/);
-  assert.match(border.text.content, /lull between regional root events/);
+  assert.match(border.text.content, /lull between core events/);
   const regular = pages.find(page => page.flags.FoundryGPT.worldLocation.kind === "center");
   assert.ok(regular.flags.FoundryGPT.worldLocation.selections.worldClimate);
   assert.ok(regular.flags.FoundryGPT.worldLocation.selections.worldEvent);
@@ -400,14 +512,14 @@ test("procedural pages persist block and border details for review and AI enrich
   } } });
   assert.match(calls[0], /"season":"Winter"/);
   for (const prompt of calls) {
-    assert.doesNotMatch(prompt, /"tileCount"|"blockMin"|"blockMax"|"borderTiles"|Number of unique tiles:|Minimum block size:|Maximum block size:|Border tiles between blocks:/);
+    assert.doesNotMatch(prompt, /"blockCount"|"surroundingLayers"|"borderTiles"|Number of blocks:|Layers of surrounding tiles:|Border tiles between blocks:/);
   }
 });
 
 test("scene integration uses current location text and links the created scene", async t => {
   installFoundry(t);
   const { generator, lists } = setupGenerator();
-  const journal = await createProceduralWorld({ generator, options: { tileCount: 1 }, lists, override: "" });
+  const journal = await createProceduralWorld({ generator, options: layout(1), lists, override: "" });
   const page = worldLocationPages(journal)[0];
   page.name = "Revised location";
   page.text.content += "<p>NPC: the keeper</p>";
@@ -430,7 +542,7 @@ test("a procedural world can persist 1000 distinct location pages", async t => {
   const { generator, lists } = setupGenerator();
   const progress = [];
   const journal = await createProceduralWorld({
-    generator, options: { tileCount: 1000 }, lists, override: "",
+    generator, options: layout(1000), lists, override: "",
     onProgress: (...entry) => progress.push(entry)
   });
   const locations = worldLocationPages(journal);
@@ -445,7 +557,7 @@ test("AI batches persist per page and resume after interruption using current ed
   installFoundry(t);
   const { generator, lists } = setupGenerator();
   generator.output.rules.batchSize = 2;
-  const journal = await createProceduralWorld({ generator, options: { tileCount: 4 }, lists, override: "Original concept" });
+  const journal = await createProceduralWorld({ generator, options: layout(4), lists, override: "Original concept" });
   const pages = worldLocationPages(journal);
   pages[0].text.content += "<p>GM edit before AI</p>";
   let fail = true;
@@ -484,10 +596,49 @@ test("AI batches persist per page and resume after interruption using current ed
   assert.match(pages[1].text.content, /GM edit before resuming/);
 });
 
+test("legacy procedural journals can still resume AI enrichment", async t => {
+  installFoundry(t);
+  const { generator, lists } = setupGenerator();
+  const journal = await createProceduralWorld({ generator, options: layout(2), lists, override: "" });
+  const source = readFileSync(new URL("../packs/foundrygpt-attributes.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line));
+  const legacy = source.find(entry => entry._id === "fgptWorldProf001");
+  journal.flags.FoundryGPT.world.generator = JSON.parse(legacy.pages[0].text.content.replace(/^<pre>|<\/pre>$/g, "")).world;
+  journal.flags.FoundryGPT.world.options = { tileCount: 2 };
+  delete journal.flags.FoundryGPT.world.tileCount;
+  const provider = { async generateText(prompt) {
+    if (!prompt.includes("Edited location pages (HTML):")) return "Prepared context";
+    const batch = JSON.parse(prompt.split("Edited location pages (HTML):\n")[1]);
+    return JSON.stringify({ locations: batch.map(page => ({ id: page.id, title: "Site", description: "Place", npcs: "None" })) });
+  } };
+  assert.deepEqual(await enrichWorld(journal, { provider }), { completed: 2, total: 2 });
+});
+
+test("AI batches receive individual reference changes and border gradients", async t => {
+  installFoundry(t);
+  const { generator, lists } = setupGenerator();
+  generator.output.rules.batchSize = 20;
+  const journal = await createProceduralWorld({ generator, options: layout(2, 1, 1), lists, override: "" });
+  let pages;
+  const provider = { async generateText(prompt) {
+    if (!prompt.includes("Edited location pages (HTML):")) return "Prepared context";
+    pages = JSON.parse(prompt.split("Edited location pages (HTML):\n")[1]);
+    return JSON.stringify({ locations: pages.map(page => ({ id: page.id, title: "Site", description: "Place", npcs: "None" })) });
+  } };
+  await enrichWorld(journal, { provider });
+  assert.equal(pages.length, 19);
+  const reference = pages.find(page => page.content.includes("Pass 2:"));
+  assert.match(reference.content, /layer 1 from core tile \d/);
+  assert.match(reference.content, /Changed 1 of 1 requested attributes/);
+  const border = pages.find(page => page.content.includes("Pass 3:"));
+  assert.match(border.content, /between block 1 .* and block 2/);
+  assert.match(border.content, /Block 1: .* \(50%\); Block 2: .* \(50%\)/);
+});
+
 test("invalid AI batches do not mark any location complete", async t => {
   installFoundry(t);
   const { generator, lists } = setupGenerator();
-  const journal = await createProceduralWorld({ generator, options: { tileCount: 2 }, lists, override: "" });
+  const journal = await createProceduralWorld({ generator, options: layout(2), lists, override: "" });
   let calls = 0;
   const provider = { async generateText() {
     calls++;
@@ -503,7 +654,7 @@ test("invalid AI batches do not mark any location complete", async t => {
 test("canceling prompt review does not start the world bible or locations", async t => {
   installFoundry(t);
   const { generator, lists } = setupGenerator();
-  const journal = await createProceduralWorld({ generator, options: { tileCount: 1 }, lists, override: "" });
+  const journal = await createProceduralWorld({ generator, options: layout(1), lists, override: "" });
   let requests = 0;
   const result = await enrichWorld(journal, {
     provider: { generateText: async () => { requests++; return "Prepared"; } },

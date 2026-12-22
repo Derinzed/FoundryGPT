@@ -50,6 +50,36 @@ test("chooseOption uses only enabled list options", () => {
   assert.equal(selected, "B");
 });
 
+test("multi-select draws distinct checked entries within the requested range", () => {
+  const list = { enabled: true, options: ["A", "B", "C", { value: "D", enabled: false }, "E"], disabledOptions: ["E"] };
+  const binding = { key: "attributes", prompt: "Attributes: {attributes}.", multiSelect: true };
+  assert.deepEqual(FoundryGPTCore.chooseListSelection(list, binding, { min: 2, max: 3 }, () => 0), ["A", "B"]);
+  assert.deepEqual(FoundryGPTCore.chooseListSelection(list, binding, { min: 2, max: 3 }, () => 0.999), ["C", "B", "A"]);
+  assert.deepEqual(FoundryGPTCore.chooseListSelection(list, binding, undefined, () => 0), ["A"]);
+  for (const range of [{ min: 2, max: 1 }, { min: 0, max: 1 }, { min: "", max: 1 }, { min: 1, max: 1.5 }]) {
+    assert.throws(() => FoundryGPTCore.chooseListSelection(list, binding, range), /Invalid selection range/);
+  }
+  assert.throws(() => FoundryGPTCore.chooseListSelection(list, binding, { min: 1, max: 4 }), /3 available/);
+  assert.equal(FoundryGPTCore.chooseListSelection({ enabled: true, options: ["A"], disabledOptions: ["A"] }, binding), null);
+  assert.equal(FoundryGPTCore.chooseListSelection({ enabled: false, options: ["A"] }, binding), null);
+  assert.equal(FoundryGPTCore.chooseListSelection(list, { ...binding, multiSelect: false }, { min: 2, max: 3 }, () => 0), "A");
+});
+
+test("generator multi-select fills prompt slots with checked selections", () => {
+  const generator = {
+    basePrompt: "Create content.", options: [], includeOtherLists: false,
+    lists: [{ key: "attributes", prompt: "Attributes: {attributes}.", multiSelect: true }]
+  };
+  const lists = { attributes: { enabled: true, options: ["A", "B", "C"], disabledOptions: ["B"] } };
+  const result = FoundryGPTCore.buildGeneratorPromptData("item", generator, lists, {}, "", () => 0, { attributes: { min: 2, max: 2 } });
+  assert.equal(result.selections.attributes, "A, C");
+  assert.match(result.prompt, /Attributes: A, C\./);
+  assert.doesNotMatch(result.prompt, /B/);
+  const invalid = structuredClone(FoundryGPTCore.defaultGenerators().item);
+  invalid.lists[0].multiSelect = "true";
+  assert.throws(() => FoundryGPTCore.validateGenerator("item", invalid), /invalid multiSelect/);
+});
+
 test("buildPrompt fills standard slots with enabled selections and an override", () => {
   const lists = {
     npcRace: { enabled: true, options: ["Elf", "Dwarf"], disabledOptions: ["Dwarf"] },
@@ -195,7 +225,7 @@ test("template JSON is validated", () => {
 test("the list compendiums contain named journals with complete list pages", () => {
   const manifest = JSON.parse(readFileSync(new URL("../module.json", import.meta.url), "utf8"));
   const packs = manifest.packs.filter(pack => pack.type === "JournalEntry");
-  assert.deepEqual(packs.map(pack => pack.path).sort(), ["packs/foundrygpt-attributes", "packs/foundrygpt-world-regions", "packs/foundrygpt-world-tiles"]);
+  assert.deepEqual(packs.map(pack => pack.path).sort(), ["packs/foundrygpt-attributes", "packs/foundrygpt-world-layers", "packs/foundrygpt-world-regions", "packs/foundrygpt-world-tiles"]);
   const path = new URL("../packs/foundrygpt-attributes.db", import.meta.url);
   const lines = readFileSync(path, "utf8").trim().split(/\r?\n/).filter(Boolean);
   const journals = lines.map(line => JSON.parse(line));
@@ -205,6 +235,8 @@ test("the list compendiums contain named journals with complete list pages", () 
   journals.push(...readFileSync(new URL("../packs/foundrygpt-world-regions.db", import.meta.url), "utf8")
     .trim().split(/\r?\n/).map(line => JSON.parse(line)));
   journals.push(...readFileSync(new URL("../packs/foundrygpt-world-tiles.db", import.meta.url), "utf8")
+    .trim().split(/\r?\n/).map(line => JSON.parse(line)));
+  journals.push(...readFileSync(new URL("../packs/foundrygpt-world-layers.db", import.meta.url), "utf8")
     .trim().split(/\r?\n/).map(line => JSON.parse(line)));
   const keys = new Set();
   for (const journal of journals) {

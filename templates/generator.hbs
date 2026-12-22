@@ -37,6 +37,12 @@
     {{#each listRows}}
       <fieldset class="foundrygpt-list">
         <legend>{{label}}</legend>
+        {{#if multiSelect}}
+        <div class="foundrygpt-list-range">
+          <label>Minimum selections <input type="number" min="1" step="1" value="{{rangeMin}}" data-list-range-key="{{key}}" data-list-range-bound="min"></label>
+          <label>Maximum selections <input type="number" min="1" step="1" value="{{rangeMax}}" data-list-range-key="{{key}}" data-list-range-bound="max"></label>
+        </div>
+        {{/if}}
         <div class="foundrygpt-list-options">
           {{#each options}}
             <label>
@@ -56,7 +62,8 @@
   <div class="foundrygpt-generation-status" data-generation-status role="status" aria-live="polite" {{#unless activeGenerations}}hidden{{/unless}}></div>
   {{#if isWorld}}
   <p><strong>Warning:</strong> large worlds may take a very long time and use a very large number of tokens, incurring substantial cost. Procedural creation does not use AI.</p>
-  <p>Block sizes count regular tiles; border tiles are additional tiles within the total. The selected range and border count must fit the total tile count.</p>
+  <p>Each block has one core and square surrounding layers, including diagonal tiles. Border tiles are counted between each pair of neighboring blocks.</p>
+  <p>These settings create {{worldTiles}} tiles (maximum 1,000). {{#if worldTooLarge}}<strong>Reduce the settings before creating the world.</strong>{{/if}}</p>
   <p>A new world at the selected size requires approximately {{worldEstimate}} text requests before retries; scenes cost extra.</p>
   <label>Procedural world journal
     <select name="worldJournal">
@@ -69,7 +76,7 @@
   <div class="foundrygpt-actions">
     <button type="button" data-action="save-template"><i class="fas fa-bookmark"></i> Save Template</button>
     {{#if isWorld}}
-    <button type="button" data-action="create-world"><i class="fas fa-dice"></i> Create Procedural Journal</button>
+    <button type="button" data-action="create-world" {{#if worldTooLarge}}disabled{{/if}}><i class="fas fa-dice"></i> Create Procedural Journal</button>
     <button type="button" data-action="enrich-world"><i class="fas fa-wand-magic-sparkles"></i> Generate / Resume AI Descriptions</button>
     {{else}}
     <button type="button" data-action="generate"><i class="fas fa-wand-magic-sparkles"></i> Generate</button>

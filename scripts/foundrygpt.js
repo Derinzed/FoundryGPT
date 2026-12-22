@@ -5,6 +5,7 @@ import { getActorTextField, appendActorNotes } from "./actor-text.js";
 import { GENERATORS } from "./generators/index.js";
 import { renderPrompt } from "./generators/common.js";
 import { bindWorldControls, addWorldSceneButtons, worldSceneRequest, linkWorldScene } from "./generators/world-ui.js";
+import { worldTileCount } from "./generators/world-layout.js";
 import { mergeImportedList, readJournalDefinitions, validateList } from "./journal-data.js";
 import { emptyWorldJournals, prepareWorldJournalRecovery, recoverWorldJournals } from "./world-journal-recovery.js";
 
@@ -12,8 +13,10 @@ const MODULE_ID = "FoundryGPT";
 const LIST_PACK = `${MODULE_ID}.foundrygpt-generation-lists`;
 const WORLD_REGION_PACK = `${MODULE_ID}.foundrygpt-world-regions`;
 const WORLD_TILE_PACK = `${MODULE_ID}.foundrygpt-world-tiles`;
+const WORLD_LAYER_PACK = `${MODULE_ID}.foundrygpt-world-layers`;
 const OLD_WORLD_PROFILE_ID = "fgptWorldProf001";
 const REGIONAL_WORLD_PROFILE_ID = "fgptWorldRegP001";
+const TILE_WORLD_PROFILE_ID = "fgptWorldTile001";
 const LEVEL_JOURNAL_ID = "fgptLevelLists01";
 const SUPERSEDED_LIST_KEYS = [
   "sceneLocationKind", "sceneBuildingType", "sceneShipType", "sceneOutdoorType", "sceneSettlement",
@@ -57,6 +60,7 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
     super({});
     this.type = type;
     this.optionValues = {};
+    this.listRanges = {};
     this.override = "";
     this.templateName = "";
     this.disableLists = false;
@@ -105,12 +109,15 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
       }
     }
     const templates = game.settings.get(MODULE_ID, "templates");
+    const worldTiles = generator.output.type === "world" ? worldTileCount(activeOptions) : 0;
     return {
       typeLabel: generator.label,
       isScene: this.type === "scene",
       isWorld: generator.output.type === "world",
+      worldTiles,
+      worldTooLarge: worldTiles > 1000,
       worldEstimate: generator.output.type === "world"
-        ? 2 + Math.ceil(activeOptions.tileCount / generator.output.rules.batchSize) : 0,
+        ? 2 + Math.ceil(worldTiles / generator.output.rules.batchSize) : 0,
       worldJournals: (game.journal.contents ?? []).filter(journal =>
         journal.flags?.FoundryGPT?.world && journal.isOwner !== false
         && ["procedural", "complete"].includes(journal.flags.FoundryGPT.world.phase))
@@ -124,6 +131,9 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
       listRows: Object.entries(relevant).filter(([, list]) => list.enabled).map(([key, list]) => ({
         key,
         label: FoundryGPTCore.listLabel(key, list),
+        multiSelect: generator.lists.find(binding => binding.key === key)?.multiSelect === true,
+        rangeMin: this.listRanges[key]?.min ?? 1,
+        rangeMax: this.listRanges[key]?.max ?? 1,
         options: list.options.map((option, index) => {
           const value = typeof option === "string" ? option : String(option.value);
           const enabled = (typeof option !== "object" || option.enabled !== false)
@@ -136,7 +146,7 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
 
   async generate(override, options) {
     const api = game.modules.get(MODULE_ID).api;
-    const result = await api.generate(this.type, override, options, { disableLists: this.disableLists });
+    const result = await api.generate(this.type, override, options, { disableLists: this.disableLists, listRanges: this.listRanges });
     await linkWorldScene(this.worldPage, result);
     return result;
   }
@@ -153,7 +163,7 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
         const selections = Object.fromEntries(Object.entries(lists).map(([key, list]) => [key, list.options.filter(option =>
           typeof option === "string" ? list.disabledOptions?.includes(option) : option.enabled === false || list.disabledOptions?.includes(option.value)
         ).map(option => typeof option === "string" ? option : option.value)]));
-        await saveTemplate("", { generatorId: this.type, options: this.optionValues, selections, override: this.override, disableLists: this.disableLists });
+        await saveTemplate("", { generatorId: this.type, options: this.optionValues, listRanges: this.listRanges, selections, override: this.override, disableLists: this.disableLists });
         this.render(true);
       } catch (error) {
         console.error("FoundryGPT | Template save failed", error);
@@ -177,6 +187,7 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
         }
         await game.settings.set(MODULE_ID, "lists", lists);
         this.optionValues = foundry.utils.deepClone(template.options ?? {});
+        this.listRanges = foundry.utils.deepClone(template.listRanges ?? {});
         this.override = template.override ?? "";
         this.disableLists = template.disableLists === true;
         this.templateName = name;
@@ -198,6 +209,13 @@ class FoundryGPTApplication extends foundry.applications.api.HandlebarsApplicati
           console.error("FoundryGPT | Option change failed", error);
           ui.notifications.error(`FoundryGPT option change failed: ${error.message}`);
         }
+      });
+    }
+    for (const input of this.element.querySelectorAll("[data-list-range-key]")) {
+      input.addEventListener("change", event => {
+        const { listRangeKey, listRangeBound } = event.currentTarget.dataset;
+        this.listRanges[listRangeKey] ??= {};
+        this.listRanges[listRangeKey][listRangeBound] = event.currentTarget.value;
       });
     }
     this.element.querySelector('[name="disableLists"]')?.addEventListener("change", async event => {
@@ -741,7 +759,17 @@ async function loadJournalDocuments(sourceId) {
         if (!document) throw new Error(`World tile journal "${entry._id}" could not be loaded.`);
         documents.push(document);
       }
-      for (const id of [OLD_WORLD_PROFILE_ID, REGIONAL_WORLD_PROFILE_ID]) {
+      const layerPack = game.packs.get(WORLD_LAYER_PACK);
+      if (!layerPack) throw new Error("The FoundryGPT Layered World Generator compendium is unavailable. Restart Foundry VTT after updating the module.");
+      await layerPack.getIndex();
+      const layerEntries = Array.from(layerPack.index);
+      if (!layerEntries.length) throw new Error("The FoundryGPT Layered World Generator compendium contains no journals.");
+      for (const entry of layerEntries) {
+        const document = await layerPack.getDocument(entry._id);
+        if (!document) throw new Error(`Layered world journal "${entry._id}" could not be loaded.`);
+        documents.push(document);
+      }
+      for (const id of [OLD_WORLD_PROFILE_ID, REGIONAL_WORLD_PROFILE_ID, TILE_WORLD_PROFILE_ID]) {
         const oldProfile = documents.findIndex(document => (document.id ?? document._id) === id);
         if (oldProfile !== -1) documents.splice(oldProfile, 1);
       }
@@ -889,27 +917,37 @@ function providerFromSettings() {
 function getGenerator(id) {
   const generators = game.settings.get(MODULE_ID, "generators");
   if (!Object.hasOwn(generators, id)) throw new Error(`Unknown generator: ${id}`);
-  return FoundryGPTCore.withOutputDefaults(FoundryGPTCore.validateGenerator(id, generators[id]));
+  const generator = FoundryGPTCore.withOutputDefaults(FoundryGPTCore.validateGenerator(id, generators[id]));
+  if (generator.output.type !== "world") return generator;
+  const layoutIds = new Set(["blockCount", "surroundingLayers", "borderTiles"]);
+  const obsoleteIds = new Set(["tileCount", "blockMin", "blockMax"]);
+  const defaults = FoundryGPTCore.defaultGenerators().world.options.filter(option => layoutIds.has(option.id));
+  const current = new Map(generator.options.map(option => [option.id, option]));
+  generator.options = [
+    ...defaults.map(option => current.get(option.id) ?? option),
+    ...generator.options.filter(option => !layoutIds.has(option.id) && !obsoleteIds.has(option.id))
+  ];
+  return FoundryGPTCore.validateGenerator(id, generator);
 }
 
-async function generate(type, override = "", options = {}, { disableLists = false } = {}) {
+async function generate(type, override = "", options = {}, { disableLists = false, listRanges = {} } = {}) {
   activeGenerations += 1;
   updateGenerationDisplays();
   try {
-    return await generateContent(type, override, options, disableLists);
+    return await generateContent(type, override, options, disableLists, listRanges);
   } finally {
     activeGenerations -= 1;
     updateGenerationDisplays();
   }
 }
 
-async function generateContent(type, override, options, disableLists) {
+async function generateContent(type, override, options, disableLists, listRanges) {
   const generator = getGenerator(type);
   if (generator.output.type === "world") throw new Error("Use the world generator window to create or enrich a procedural journal.");
   const shouldReviewPrompt = game.settings.get(MODULE_ID, "reviewPreparedPrompt");
   const { lists, selectedOptions } = resolveGeneratorInputs(generator, options, disableLists);
   const handler = GENERATORS[generator.output.type];
-  const { prompt: inputs, selections } = FoundryGPTCore.buildGeneratorPromptData(type, generator, lists, selectedOptions, override);
+  const { prompt: inputs, selections } = FoundryGPTCore.buildGeneratorPromptData(type, generator, lists, selectedOptions, override, Math.random, listRanges);
   const state = handler.prepare?.(generator, selectedOptions, selections, { disableLists }) ?? {};
   const provider = providerFromSettings();
   const preInstructions = renderPrompt(generator.preGenerationPrompt, { selectedPrompt: inputs, ...state });

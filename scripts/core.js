@@ -97,16 +97,20 @@ export class FoundryGPTCore {
     if (!Array.isArray(generator.options) || !Array.isArray(generator.lists)) throw new Error(`Generator "${id}" needs options and lists arrays.`);
     if (generator.output.type === "world") {
       const count = generator.options.find(option => option.id === "tileCount");
+      const requiredSlider = (option, min, max) => option && option.type === "slider" && option.min === min && option.max === max
+        && (option.step ?? 1) === 1 && !option.when && !option.disableWithLists && !this.listThemes(option).length;
+      const layered = ["blockCount", "surroundingLayers", "borderTiles"].map(key => generator.options.find(option => option.id === key));
+      const validLayout = requiredSlider(count, 1, 1000)
+        || (requiredSlider(layered[0], 1, 1000) && requiredSlider(layered[1], 0, 15) && requiredSlider(layered[2], 0, 20));
       const sections = generator.output.rules?.sections;
       const sectionKeys = ["overview", "concept", "location", "procedural", "connections", "bible", "npcs", "sceneButton"];
-      if (!count || count.type !== "slider" || count.min !== 1 || count.max !== 1000 || (count.step ?? 1) !== 1
-        || count.when || count.disableWithLists || this.listThemes(count).length
+      if (!validLayout
         || !Number.isInteger(generator.output.rules?.batchSize) || typeof generator.output.rules?.biblePrompt !== "string"
         || !generator.output.rules.biblePrompt.trim() || typeof generator.output.rules.loopChance !== "number"
         || !sections || typeof sections !== "object" || Array.isArray(sections)
         || sectionKeys.some(key => typeof sections[key] !== "string" || !sections[key].trim())
         || Object.keys(sections).some(key => !sectionKeys.includes(key)) || !sections.location.includes("{number}")) {
-        throw new Error(`World generator "${id}" needs a 1–1000 tileCount slider, batchSize, biblePrompt, loopChance, and valid sections.`);
+        throw new Error(`World generator "${id}" needs valid layered sliders or a legacy 1–1000 tileCount slider, batchSize, biblePrompt, loopChance, and valid sections.`);
       }
     }
     const optionIds = new Set();
@@ -144,6 +148,7 @@ export class FoundryGPTCore {
     const listKeys = new Set();
     for (const binding of generator.lists) {
       if (typeof binding.key !== "string" || !binding.key || typeof binding.prompt !== "string" || !binding.prompt.includes(`{${binding.key}}`)) throw new Error(`Generator "${id}" has an invalid list binding.`);
+      if (binding.multiSelect !== undefined && typeof binding.multiSelect !== "boolean") throw new Error(`List binding "${binding.key}" has an invalid multiSelect value.`);
       if (binding.scope !== undefined && (generator.output.type !== "world" || binding.scope !== "region")) throw new Error(`Generator "${id}" has an invalid list scope.`);
       if (binding.tileRules !== undefined) {
         const rules = binding.tileRules;
@@ -217,11 +222,11 @@ export class FoundryGPTCore {
     return result;
   }
 
-  static buildGeneratorPrompt(id, generator, lists, options, override = "", rng = Math.random) {
-    return this.buildGeneratorPromptData(id, generator, lists, options, override, rng).prompt;
+  static buildGeneratorPrompt(id, generator, lists, options, override = "", rng = Math.random, listRanges = {}) {
+    return this.buildGeneratorPromptData(id, generator, lists, options, override, rng, listRanges).prompt;
   }
 
-  static buildGeneratorPromptData(id, generator, lists, options, override = "", rng = Math.random) {
+  static buildGeneratorPromptData(id, generator, lists, options, override = "", rng = Math.random, listRanges = {}) {
     const available = this.generatorLists(id, generator, lists, options);
     const lines = [generator.basePrompt];
     const selections = {};
@@ -232,10 +237,11 @@ export class FoundryGPTCore {
     for (const binding of generator.lists) {
       if (!available[binding.key]) continue;
       used.add(binding.key);
-      const choice = this.chooseOption(available[binding.key], rng);
+      const choice = this.chooseListSelection(available[binding.key], binding, listRanges[binding.key], rng);
       if (choice) {
-        selections[binding.key] = choice;
-        lines.push(binding.prompt.replace(`{${binding.key}}`, () => choice));
+        const text = Array.isArray(choice) ? choice.join(", ") : choice;
+        selections[binding.key] = text;
+        lines.push(binding.prompt.replace(`{${binding.key}}`, () => text));
       }
     }
     for (const [key, list] of Object.entries(available)) {
@@ -272,6 +278,31 @@ export class FoundryGPTCore {
       : [];
     if (!options.length) return null;
     return options[this.randomIndex(options.length, rng)].value;
+  }
+
+  static chooseListSelection(list, binding, range, rng = Math.random) {
+    if (!binding?.multiSelect) return this.chooseOption(list, rng);
+    if (!list?.enabled) return null;
+    const parse = value => {
+      if ((typeof value !== "string" && typeof value !== "number") || String(value).trim() === "") return NaN;
+      return Number(value);
+    };
+    const min = parse(range?.min ?? 1);
+    const max = parse(range?.max ?? 1);
+    const label = this.listLabel(binding.key, list);
+    if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min < 1 || max < min) {
+      throw new Error(`Invalid selection range for "${label}": use positive whole numbers with minimum no greater than maximum.`);
+    }
+    const disabled = new Set(list.disabledOptions ?? []);
+    const choices = [...new Set((list.options ?? []).filter(option => typeof option === "string" || option?.enabled !== false)
+      .map(option => typeof option === "string" ? option : String(option?.value ?? ""))
+      .filter(value => value.trim() && !disabled.has(value)))];
+    if (!choices.length) return null;
+    if (max > choices.length) throw new Error(`"${label}" needs at least ${max} checked, eligible entries for its selection range; ${choices.length} available.`);
+    const count = min + this.randomIndex(max - min + 1, rng);
+    const selected = [];
+    for (let index = 0; index < count; index++) selected.push(...choices.splice(this.randomIndex(choices.length, rng), 1));
+    return selected;
   }
 
   static chooseOneOrMore(list, rng = Math.random) {

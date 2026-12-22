@@ -14,7 +14,7 @@ export function bindWorldControls(app, dependencies) {
       startGeneration();
       try {
         const journal = await createProceduralWorld({
-          generator, options: selectedOptions, lists, override: app.override,
+          generator, options: selectedOptions, lists, listRanges: app.listRanges, override: app.override,
           onProgress: (phase, completed, total) => {
             const status = app.element?.querySelector("[data-generation-status]");
             if (status) { status.hidden = false; status.textContent = `${phase}: ${completed}/${total}.`; }
@@ -22,6 +22,9 @@ export function bindWorldControls(app, dependencies) {
         });
         app.worldJournalId = journal.id;
         ui.notifications.info(`Created procedural world "${journal.name}". Review its pages before starting AI generation.`);
+        if (journal.flags.FoundryGPT.world.variationShortfalls) {
+          ui.notifications.warn(`${journal.flags.FoundryGPT.world.variationShortfalls} reference tiles have fewer variations than requested because enabled alternatives were unavailable. Review their pages.`);
+        }
         journal.sheet.render(true);
         app.render(true);
       } finally {

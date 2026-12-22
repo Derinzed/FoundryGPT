@@ -1,205 +1,11 @@
 import { FoundryGPTCore } from "../core.js";
 import { generationFolder, renderPrompt } from "./common.js";
+import { buildWorldPlan, PROCEDURAL_OPTIONS } from "./world-layout.js";
+
+export { buildWorldPlan, seededRandom, worldTileCount } from "./world-layout.js";
 
 const running = new Set();
 const CHUNK_SIZE = 100;
-const PROCEDURAL_OPTIONS = new Set(["tileCount", "blockMin", "blockMax", "borderTiles"]);
-
-function randomSeed() {
-  const values = new Uint32Array(1);
-  globalThis.crypto.getRandomValues(values);
-  return values[0];
-}
-
-export function seededRandom(seed) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6D2B79F5) >>> 0;
-    let value = state;
-    value = Math.imul(value ^ value >>> 15, value | 1);
-    value ^= value + Math.imul(value ^ value >>> 7, value | 61);
-    return ((value ^ value >>> 14) >>> 0) / 4294967296;
-  };
-}
-
-export function buildWorldPlan(generator, options, lists, override, seed = randomSeed()) {
-  const count = Number(options.tileCount);
-  if (!Number.isInteger(count) || count < 1 || count > 1000) throw new Error("A world must have between 1 and 1000 tiles.");
-  const setting = (id, fallback, min, max) => {
-    const option = generator.options.find(entry => entry.id === id);
-    const value = options[id] ?? option?.default ?? fallback;
-    const number = Number(value);
-    if (!Number.isInteger(number) || number < min || number > max) throw new Error(`Invalid world ${id}.`);
-    return number;
-  };
-  const min = setting("blockMin", 1, 1, 1000);
-  const max = setting("blockMax", 6, 1, 1000);
-  const borderSize = setting("borderTiles", 1, 0, 20);
-  if (min > max) throw new Error("Minimum block size cannot exceed maximum block size.");
-  const possible = [];
-  for (let blocks = 1; blocks <= count; blocks++) {
-    const regular = count - (blocks - 1) * borderSize;
-    if (regular >= blocks * min && regular <= blocks * max) possible.push(blocks);
-  }
-  if (!possible.length) throw new Error("The tile count cannot be divided into blocks of the selected size with this many border tiles.");
-  const rng = seededRandom(seed);
-  const blockCount = possible[FoundryGPTCore.randomIndex(possible.length, rng)];
-  let remaining = count - (blockCount - 1) * borderSize;
-  const available = FoundryGPTCore.generatorLists("world", generator, lists, options);
-  const bindings = new Map(generator.lists.map(binding => [binding.key, binding]));
-  const rulesFor = key => bindings.get(key)?.tileRules ?? (key === "worldEvent"
-    ? { center: "select", related: "inherit", border: "omit", coreEvent: true }
-    : { center: "select", related: "vary", border: "blend" });
-  const baseGenerator = { ...generator, options: generator.options.filter(option => !PROCEDURAL_OPTIONS.has(option.id)),
-    lists: [], includeOtherLists: false };
-  const basePrompt = FoundryGPTCore.buildGeneratorPromptData("world", baseGenerator, {}, options, override, rng).prompt;
-  const tiles = [];
-  const blocks = [];
-  const positions = new Map();
-  const positionKey = (x, y) => `${x},${y}`;
-  const addTile = (details, selections, metadata) => {
-    const lines = Object.entries(selections).map(([key, value]) => {
-      const text = Array.isArray(value)
-        ? value.length === 1 ? value[0] : `${value[0]} (${Math.round((1 - metadata.progress) * 100)}%) to ${value[1]} (${Math.round(metadata.progress * 100)}%)`
-        : value;
-      const binding = bindings.get(key);
-      return binding ? binding.prompt.replace(`{${key}}`, () => text) : `${FoundryGPTCore.listLabel(key, available[key])}: ${text}.`;
-    });
-    const tile = { id: tiles.length + 1, prompt: [basePrompt, details, ...lines].join("\n"), selections, neighbors: [], ...metadata };
-    const key = positionKey(tile.position.x, tile.position.y);
-    if (positions.has(key)) throw new Error("Procedural world tiles overlap.");
-    positions.set(key, tile);
-    tiles.push(tile);
-    return tile;
-  };
-  const select = key => FoundryGPTCore.chooseOption(available[key], rng);
-  const connect = (a, b) => {
-    if (a === b || a.neighbors.includes(b.id)) return;
-    if (Math.abs(a.position.x - b.position.x) + Math.abs(a.position.y - b.position.y) !== 1) {
-      throw new Error("Procedural world connections must be cardinally adjacent.");
-    }
-    a.neighbors.push(b.id);
-    b.neighbors.push(a.id);
-  };
-  let nextX = 0;
-  for (let index = 0; index < blockCount; index++) {
-    const left = blockCount - index - 1;
-    const low = Math.max(min, remaining - left * max);
-    const high = Math.min(max, remaining - left * min);
-    const size = low + FoundryGPTCore.randomIndex(high - low + 1, rng);
-    remaining -= size;
-    const selections = {};
-    for (const key of Object.keys(available)) {
-      if (rulesFor(key).center !== "select") continue;
-      const choice = select(key);
-      if (choice) selections[key] = choice;
-    }
-    const minHeight = Math.min(size, Math.max(2, borderSize));
-    const width = Math.min(Math.ceil(Math.sqrt(size)), Math.floor(size / minHeight));
-    const cells = [];
-    for (let x = 0; x < width; x++) {
-      const height = Math.floor(size / width) + (x < size % width ? 1 : 0);
-      for (let y = 0; y < height; y++) cells.push({ x: nextX + x, y });
-    }
-    const meanX = cells.reduce((sum, cell) => sum + cell.x, 0) / size;
-    const meanY = cells.reduce((sum, cell) => sum + cell.y, 0) / size;
-    const distance = cell => (cell.x - meanX) ** 2 + (cell.y - meanY) ** 2;
-    const central = cells.reduce((best, cell) => distance(cell) < distance(best) ? cell : best);
-    const ordered = [central, ...cells.filter(cell => cell !== central)];
-    const block = { id: index + 1, center: tiles.length + 1, selections, tiles: [], leftX: nextX, rightX: nextX + width - 1 };
-    nextX += width + (borderSize ? 1 : 0);
-    for (let i = 0; i < size; i++) {
-      const values = {};
-      let variation;
-      if (i === 0) Object.assign(values, selections);
-      else {
-        const variations = [];
-        for (const [key, list] of Object.entries(available)) {
-          const rule = rulesFor(key).related;
-          if (rule === "select") {
-            const choice = select(key);
-            if (choice) values[key] = choice;
-          } else if ((rule === "inherit" || rule === "vary") && Object.hasOwn(selections, key)) {
-            values[key] = selections[key];
-            if (rule === "vary") {
-              const alternatives = FoundryGPTCore.filterListOptions(list, option =>
-                (typeof option === "string" ? option : option.value) !== selections[key]);
-              const choice = FoundryGPTCore.chooseOption(alternatives, rng);
-              if (choice) variations.push({ key, choice });
-            }
-          }
-        }
-        if (variations.length) {
-          const chosen = variations[FoundryGPTCore.randomIndex(variations.length, rng)];
-          values[chosen.key] = chosen.choice;
-          variation = chosen.key;
-        }
-      }
-      const tile = addTile(`Block ${block.id}; ${i === 0 ? "central tile" : `related to central tile ${block.center}`}.`,
-        values, { kind: i === 0 ? "center" : "related", blockId: block.id, center: block.center,
-          position: ordered[i], ...(variation ? { variation } : {}) });
-      block.tiles.push(tile.id);
-    }
-    const queue = [tiles[block.center - 1]];
-    const visited = new Set([block.center]);
-    for (const tile of queue) {
-      for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
-        const adjacent = positions.get(positionKey(tile.position.x + dx, tile.position.y + dy));
-        if (!adjacent || adjacent.blockId !== block.id || visited.has(adjacent.id)) continue;
-        connect(tile, adjacent);
-        visited.add(adjacent.id);
-        queue.push(adjacent);
-      }
-    }
-    if (visited.size !== size) throw new Error("Procedural block tiles are not connected.");
-    for (const id of block.tiles) {
-      const tile = tiles[id - 1];
-      for (const [dx, dy] of [[1, 0], [0, 1]]) {
-        const adjacent = positions.get(positionKey(tile.position.x + dx, tile.position.y + dy));
-        if (adjacent?.blockId === block.id && !tile.neighbors.includes(adjacent.id)
-          && rng() < generator.output.rules.loopChance) connect(tile, adjacent);
-      }
-    }
-    blocks.push(block);
-  }
-  for (let index = 1; index < blocks.length; index++) {
-    const from = blocks[index - 1];
-    const to = blocks[index];
-    let previous;
-    for (let offset = 1; offset <= borderSize; offset++) {
-      const progress = offset / (borderSize + 1);
-      const values = {};
-      for (const key of Object.keys(available)) {
-        const rule = rulesFor(key).border;
-        if (rule === "select") {
-          const choice = select(key);
-          if (choice) values[key] = choice;
-        } else if (rule === "blend") {
-          const sources = [from.selections[key], to.selections[key]].filter(value => value !== undefined);
-          if (sources.length) values[key] = sources;
-        }
-      }
-      const details = `Border between blocks ${from.id} and ${to.id}. This is a lull between regional root events, not a new root event.`;
-      const tile = addTile(details, values, { kind: "border", between: [from.id, to.id], progress,
-        position: { x: from.rightX + 1, y: offset - 1 } });
-      const left = positions.get(positionKey(tile.position.x - 1, tile.position.y));
-      const right = positions.get(positionKey(tile.position.x + 1, tile.position.y));
-      if (left?.blockId === from.id) connect(tile, left);
-      if (right?.blockId === to.id) connect(tile, right);
-      if (previous) connect(previous, tile);
-      previous = tile;
-    }
-    if (!borderSize) {
-      for (let y = 0; ; y++) {
-        const left = positions.get(positionKey(from.rightX, y));
-        const right = positions.get(positionKey(to.leftX, y));
-        if (!left || !right) break;
-        if (y === 0 || rng() < generator.output.rules.loopChance) connect(left, right);
-      }
-    }
-  }
-  return { seed, tiles, blocks };
-}
 
 function escape(value) {
   return foundry.utils.escapeHTML(String(value));
@@ -221,16 +27,16 @@ function tileNumber(page) {
   return page.flags.FoundryGPT.worldLocation.id;
 }
 
-export async function createProceduralWorld({ generator, options, lists, override, onProgress = () => {} }) {
-  const plan = buildWorldPlan(generator, options, lists, override);
+export async function createProceduralWorld({ generator, options, lists, listRanges = {}, override, onProgress = () => {} }) {
+  const plan = buildWorldPlan(generator, options, lists, override, undefined, listRanges);
   const sections = generator.output.rules.sections;
   const journal = await JournalEntry.create({
     name: `Procedural World ${new Date().toLocaleString()}`,
     folder: await generationFolder("JournalEntry"),
     ownership: { default: 0 },
     flags: { FoundryGPT: { world: {
-      schemaVersion: 1, phase: "building", seed: plan.seed,
-      generator: structuredClone(generator), lists: structuredClone(lists), options: structuredClone(options), override
+      schemaVersion: 1, phase: "building", seed: plan.seed, tileCount: plan.tiles.length, variationShortfalls: plan.shortfalls,
+      generator: structuredClone(generator), lists: structuredClone(lists), options: structuredClone(options), listRanges: structuredClone(listRanges), override
     } } }
   });
   if (!journal?.id) throw new Error("Foundry could not create the procedural world journal.");
@@ -239,8 +45,9 @@ export async function createProceduralWorld({ generator, options, lists, overrid
       text: { content: `<h2>${escape(sections.concept)}</h2>${paragraphs(override || "Add your world concept here before AI generation.")}<p>Seed: ${plan.seed}. Review and edit the locations and links before generating their descriptions.</p>` } },
     ...plan.tiles.map(tile => ({
       name: sections.location.replaceAll("{number}", String(tile.id)), flags: { FoundryGPT: { worldLocation: {
-        id: tile.id, complete: false, selections: tile.selections, position: tile.position,
-        ...(tile.kind !== "border" ? { kind: tile.kind, blockId: tile.blockId, center: tile.center, ...(tile.variation ? { variation: tile.variation } : {}) }
+        id: tile.id, complete: false, selections: tile.selections, position: tile.position, pass: tile.pass,
+        ...(tile.kind !== "border" ? { kind: tile.kind, blockId: tile.blockId, center: tile.center, layer: tile.layer,
+          ...(tile.variations ? { variations: tile.variations } : {}) }
           : { kind: tile.kind, between: tile.between, progress: tile.progress })
       } } },
       text: { content: `<h2>${escape(sections.procedural)}</h2>${paragraphs(tile.prompt)}` }
@@ -311,7 +118,7 @@ export async function enrichWorld(journal, { provider, reviewPrompt, onProgress 
     const generator = FoundryGPTCore.validateGenerator("world", world.generator);
     const locations = worldLocationPages(journal).sort((a, b) => tileNumber(a) - tileNumber(b));
     const ids = locations.map(tileNumber);
-    if (ids.length !== world.options.tileCount || ids.some((id, index) => id !== index + 1)) {
+    if (ids.length !== (world.tileCount ?? world.options.tileCount) || ids.some((id, index) => id !== index + 1)) {
       throw new Error("The world is missing location pages or contains invalid or duplicate location IDs.");
     }
     const overview = pagesOf(journal).find(page => page.flags?.FoundryGPT?.worldOverview);
